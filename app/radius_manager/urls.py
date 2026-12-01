@@ -18,12 +18,14 @@ from django.contrib import admin
 from django.urls import path, re_path
 from django.views.generic import RedirectView
 import radius_auth.views as views
+import radius_auth.firewall_views as firewall_views
 
 urlpatterns = [
     path('', RedirectView.as_view(url='/admin/', permanent=False)),
     # Both forms work: probes usually call /healthz, Django default is /healthz/.
     path('healthz', views.healthz, name='healthz'),
     path('healthz/', views.healthz, name='healthz-slash'),
+    path('admin/firewall-status/', firewall_views.firewall_status, name='firewall_status'),
     path('admin/', admin.site.urls),
 
     # Catch-all — any unmatched URL redirects to admin
