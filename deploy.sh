@@ -137,7 +137,7 @@ echo "   ✔ credentials written to $CRED_FILE"
 echo "[3/10] Installing system packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y || { echo "❌ apt-get update failed"; exit 1; }
-apt-get install -y python3 python3-dev python3-venv python3-pip mysql-server libmysqlclient-dev default-libmysqlclient-dev build-essential pkg-config freeradius freeradius-mysql freeradius-utils apache2 curl tar \
+apt-get install -y python3 python3-dev python3-venv python3-pip mysql-server libmysqlclient-dev default-libmysqlclient-dev build-essential pkg-config freeradius freeradius-mysql freeradius-utils nginx curl tar \
   || { echo "❌ apt-get install failed"; exit 1; }
 echo "   ✔ packages installed"
 
@@ -675,33 +675,57 @@ systemctl restart gunicorn || { echo "❌ gunicorn failed — check: journalctl 
 sleep 2
 systemctl is-active gunicorn && echo "   ✔ gunicorn active" || echo "   ⚠ gunicorn NOT active"
 
-echo "[9/10] Configuring Apache — always serves index.html on :80 for any URL..."
-a2enmod headers rewrite >/dev/null 2>&1
-a2dissite 000-default >/dev/null 2>&1 || true
+echo "[9/10] Configuring Nginx — HTTPS reverse proxy to gunicorn on :8000..."
+# Disable Apache if present from older installs (idempotent).
+systemctl stop apache2 >/dev/null 2>&1 || true
+systemctl disable apache2 >/dev/null 2>&1 || true
 
-cp "$INDEX_HTML" /var/www/html/index.html
-cp "$INDEX_HTML" /var/www/html/403.html
+cat >/etc/nginx/sites-available/radius-manager <<'EOF3'
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 301 https://$host$request_uri;
+}
 
-cat >/etc/apache2/sites-available/radius.conf <<'EOF3'
-<VirtualHost *:80>
-    ServerName _default_
-    # All HTTP traffic is upgraded to HTTPS (portal is TLS-only now).
-    RewriteEngine On
-    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
 
-    ErrorLog  ${APACHE_LOG_DIR}/radius-error.log
-    CustomLog ${APACHE_LOG_DIR}/radius-access.log combined
-</VirtualHost>
+    ssl_certificate     /etc/ssl/radius-manager/cert.pem;
+    ssl_certificate_key /etc/ssl/radius-manager/key.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+
+    client_max_body_size 10M;
+
+    location /static/ {
+        alias ${PROJECT_ROOT}/staticfiles/;
+        expires 30d;
+        access_log off;
+    }
+
+    location / {
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_redirect     off;
+        proxy_read_timeout 120s;
+    }
+}
 EOF3
 
-a2ensite radius >/dev/null 2>&1
-# Suppress "Could not reliably determine the server's FQDN" (Apache uses
-# 127.0.1.1 from /etc/hosts otherwise, which also confused NAS-IP checks).
-echo "ServerName ${HOST_NAME}" >/etc/apache2/conf-available/radius-servername.conf
-a2enconf radius-servername >/dev/null 2>&1 || true
-systemctl restart apache2 || { echo "❌ apache failed — check: journalctl -u apache2 -n 50"; }
+ln -sf /etc/nginx/sites-available/radius-manager /etc/nginx/sites-enabled/radius-manager
+rm -f /etc/nginx/sites-enabled/default
+nginx -t || { echo "❌ nginx config failed"; exit 1; }
+systemctl enable nginx >/dev/null 2>&1 || true
+systemctl restart nginx || { echo "❌ nginx failed — check: journalctl -u nginx -n 50"; }
 sleep 1
-systemctl is-active apache2 && echo "   ✔ apache active" || echo "   ⚠ apache NOT active"
+systemctl is-active nginx && echo "   ✔ nginx active" || echo "   ⚠ nginx NOT active"
 
 echo "[10/10] Restarting FreeRADIUS..."
 systemctl enable freeradius >/dev/null 2>&1 || true
@@ -716,7 +740,7 @@ echo "=================================================="
 echo " 📄 Credentials: $CRED_FILE"
 echo "   (credentials not printed to stdout for safety)"
 echo
-echo " 🌐 Apache (index.html) : http://${IP_ADDR}/         (port 80, any URL path)"
+echo " 🌐 Nginx (HTTPS)       : https://${IP_ADDR}/        (port 443)"
 echo " 🐍 Django app          : http://${IP_ADDR}:8000/    (gunicorn)"
 echo " 🔧 Django admin        : http://${IP_ADDR}:8000/admin/"
 echo
@@ -727,7 +751,7 @@ echo "   django    : Asia/Dhaka (USE_TZ=True)"
 echo
 echo " Service status:"
 systemctl is-active gunicorn  && echo "   gunicorn  : active" || echo "   gunicorn  : NOT ACTIVE"
-systemctl is-active apache2   && echo "   apache2   : active" || echo "   apache2   : NOT ACTIVE"
+systemctl is-active nginx      && echo "   nginx     : active" || echo "   nginx     : NOT ACTIVE"
 systemctl is-active freeradius&& echo "   freeradius: active" || echo "   freeradius: NOT ACTIVE"
 crontab -l 2>/dev/null | grep -q 'close_stale_sessions' && echo "   stale-cron: installed (every 15 min)" || echo "   stale-cron: NOT INSTALLED"
 echo

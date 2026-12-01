@@ -11,7 +11,7 @@ This folder is a plain-file deploy bundle (no `*.tar` required).
   - `radius_auth/` - app code, models, admin, migrations, management commands
   - `requirements.txt`
 - `freeradius/` - FreeRADIUS config overlay (auto-detected config dir: `/etc/freeradius/3.0`, `3.2`, ...)
-- `web/index.html` - Apache landing/403 page
+- `web/index.html` - legacy landing page (unused with Nginx)
 - `deploy/` - service/reference files + operational scripts
   - `apply-live.sh` - one-shot: backup → import clients → deploy → rotate → harden
   - `import-clients.sh` - existing `clients.conf` NAS entries → `nas` SQL table
@@ -32,12 +32,12 @@ sudo bash ./deploy.sh
 
 ## What deploy does
 
-- Installs system packages (MySQL, FreeRADIUS, Apache, Python build deps)
+- Installs system packages (MySQL, FreeRADIUS, Nginx, Python build deps)
 - Configures MySQL DB/user and imports FreeRADIUS default schema
 - Copies `app/` to `/opt/radius_manager`, creates venv, installs requirements
 - Writes `/opt/radius_manager/.env` (mode 640) — secrets stay out of code
 - Runs migrations, collectstatic, creates admin user
-- Sets up gunicorn (`www-data`, `:8000`), Apache (`:80`), FreeRADIUS
+- Sets up gunicorn (`www-data`, `:8000`), Nginx (`:80`/`:443`), FreeRADIUS
   (`read_clients = yes`, NAS list from Django), stale-session cron
 - Installs daily backup cron (02:30, 14-day retention)
 
