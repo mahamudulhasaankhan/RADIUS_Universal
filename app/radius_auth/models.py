@@ -73,6 +73,11 @@ class SiteSettings(models.Model):
     default_permission_level = models.CharField(max_length=64, default="Mikrotik-Read")
     session_idle_minutes = models.PositiveIntegerField(default=30)
     maintenance_mode = models.BooleanField(default=False)
+    allowed_ips = models.TextField(
+        blank=True,
+        default="",
+        help_text="Comma-separated IPs/CIDRs allowed to access the portal. Blank = allow all.",
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -97,9 +102,13 @@ class SiteSettings(models.Model):
                 "default_permission_level": "Mikrotik-Read",
                 "session_idle_minutes": 30,
                 "maintenance_mode": False,
+                "allowed_ips": "",
             },
         )
         return obj
+
+    def allowed_ip_list(self):
+        return [x.strip() for x in self.allowed_ips.split(",") if x.strip()]
 
 
 class RadGroupCheck(models.Model):

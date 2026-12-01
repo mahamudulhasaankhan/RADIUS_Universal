@@ -32,6 +32,7 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
   - Self-signed cert-e `basicConstraints=CA:FALSE` + Apache global `ServerName` — SSL warning-free.
   - Backup script-e `--no-tablespaces` + `MYSQL_PWD` (MySQL 8 `PROCESS` privilege warning + command-line password exposure fix); backup test-run kora hoyeche.
   - `SiteSettings` singleton model + admin section add (site_name, default_permission_level, session_idle_minutes, maintenance_mode); `healthz` maintenance-aware (503 when on); 3 tests.
+  - Firewall IP allowlist: `SiteSettings.allowed_ips` (comma-separated IPs/CIDRs, blank = allow all) + `IPAllowlistMiddleware` (X-Forwarded-For aware behind Apache); `/healthz`, `/static/`, `/media/` exempt; 5 tests.
 - Files:
   - `app/radius_manager/urls.py`
   - `README.md`

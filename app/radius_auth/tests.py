@@ -88,4 +88,38 @@ class SiteSettingsTests(TestCase):
         s.maintenance_mode = True
         s.save()
         self.assertTrue(SiteSettings.get().maintenance_mode)
+
+
+class IPAllowlistTests(TestCase):
+    def test_blank_allows_all(self):
+        r = self.client.get("/admin/", REMOTE_ADDR="10.0.0.9")
+        self.assertNotEqual(r.status_code, 403)
+
+    def test_blocked_ip(self):
+        s = SiteSettings.get()
+        s.allowed_ips = "10.0.0.5"
+        s.save()
+        r = self.client.get("/admin/", REMOTE_ADDR="10.0.0.9")
+        self.assertEqual(r.status_code, 403)
+
+    def test_allowed_ip(self):
+        s = SiteSettings.get()
+        s.allowed_ips = "10.0.0.5"
+        s.save()
+        r = self.client.get("/admin/", REMOTE_ADDR="10.0.0.5")
+        self.assertNotEqual(r.status_code, 403)
+
+    def test_cidr(self):
+        s = SiteSettings.get()
+        s.allowed_ips = "10.0.0.0/24"
+        s.save()
+        r = self.client.get("/admin/", REMOTE_ADDR="10.0.0.9")
+        self.assertNotEqual(r.status_code, 403)
+
+    def test_healthz_exempt(self):
+        s = SiteSettings.get()
+        s.allowed_ips = "10.0.0.5"
+        s.save()
+        r = self.client.get("/healthz/", REMOTE_ADDR="10.0.0.9")
+        self.assertEqual(r.status_code, 200)
         self.assertFalse(CallingStationId.objects.filter(username='old-name').exists())
