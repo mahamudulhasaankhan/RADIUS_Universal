@@ -13,9 +13,23 @@ _original_get_app_list = admin.site.get_app_list
 
 def _custom_get_app_list(request, app_label=None):
     app_list = _original_get_app_list(request, app_label)
+    portal_app = None
+    radius_app = None
     for app in app_list:
         if app['app_label'] == 'auth':
             app['name'] = 'Portal Management'
+            portal_app = app
+        if app['app_label'] == 'radius_auth':
+            radius_app = app
+    # Move Site Settings into Portal Management section.
+    if portal_app is not None and radius_app is not None:
+        moved = []
+        for m in list(radius_app.get('models', [])):
+            if m.get('object_name') == 'SiteSettings':
+                portal_app.setdefault('models', []).append(m)
+                moved.append(m)
+        for m in moved:
+            radius_app['models'].remove(m)
     return app_list
 
 admin.site.get_app_list = _custom_get_app_list
