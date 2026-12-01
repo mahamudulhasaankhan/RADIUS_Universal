@@ -18,6 +18,19 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-01 - Redirect portal root to FastAPI admin
+- Type: Change
+- Status: Done
+- Summary:
+  - Added `/` → `/admin/` redirect so the server IP opens the admin login instead of returning FastAPI 404.
+- Files:
+  - `app_fastapi/app/main.py`
+  - `app_fastapi/tests/test_root.py`
+  - `docs/CHANGELOG.md`
+- Verification:
+  - FastAPI tests: 7 passed.
+  - Live `https://10.10.10.196/` returns 302 to `/admin/`; `/admin/login` and `/healthz` return 200.
+
 ### 2026-12-01 - Remove Django runtime and switch live portal to FastAPI
 - Type: Change
 - Status: Done

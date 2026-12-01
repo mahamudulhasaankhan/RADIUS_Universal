@@ -1,6 +1,7 @@
 import os
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
@@ -23,6 +24,12 @@ app.include_router(users.router, prefix="/api")
 app.include_router(nas.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 app.include_router(reports.router, prefix="/api")
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/admin/", status_code=302)
+
 
 setup_admin(app)
 
