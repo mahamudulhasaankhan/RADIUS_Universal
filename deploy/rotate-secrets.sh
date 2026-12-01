@@ -25,7 +25,12 @@ CRED_FILE="${CRED_FILE:-/root/deployment_credentials.txt}"
 FR_CONF_DIR="${FR_CONF_DIR:-$(ls -d /etc/freeradius/[0-9]* 2>/dev/null | sort -V | tail -n1)}"
 SQLCONF="$FR_CONF_DIR/mods-available/sql"
 
-gen_pass() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-32}"; }
+gen_pass() {
+  # `tr | head` gets SIGPIPE; disable pipefail inside the subshell so
+  # `set -o pipefail` cannot abort the rotation silently.
+  local len="${1:-32}"
+  ( set +o pipefail; tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$len" )
+}
 
 [[ -f "$ENV_FILE" ]] || { echo "missing $ENV_FILE — run deploy.sh first"; exit 1; }
 
