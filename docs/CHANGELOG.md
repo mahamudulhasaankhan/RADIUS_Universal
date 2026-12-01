@@ -18,6 +18,25 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-01 - Remove Django runtime and switch live portal to FastAPI
+- Type: Change
+- Status: Done
+- Summary:
+  - Django source and runtime dependencies removed from the active repository; FastAPI + SQLAdmin is the sole management runtime.
+  - Live Uvicorn systemd service replaces Gunicorn; nginx proxies HTTPS to it. Legacy Gunicorn unit removed.
+  - Admin UI login and `/api/*` require credentials; health endpoint remains public.
+  - Alembic baseline and FreeRADIUS schema ownership are separated.
+  - Historical Django tables are intentionally retained in PostgreSQL for data preservation, not used by FastAPI.
+  - Installer, backup, TLS, secret-rotation and firewall documentation updated for FastAPI/PostgreSQL.
+- Files:
+  - `app_fastapi/`, `deploy.sh`, `deploy/`, `.github/workflows/ci.yml`, `README.md`, `docs/`
+- Verification:
+  - FastAPI tests: 6 passed.
+  - Live DB model counts passed; Alembic upgrade succeeded.
+  - Live `/healthz`, `/admin/login`, authenticated `/api/users`, `/api/nas`, `/api/reports/top-users` returned 200; unauthenticated API returned 401.
+  - Live services: radius-manager, FreeRADIUS, PostgreSQL, nginx active; MySQL and Gunicorn inactive/removed.
+  - Backup script test succeeded. Root-only backups and Django rollback snapshot retained.
+
 ### 2026-12-01 - Complete live cutover + FastAPI parity scaffold
 - Type: Change
 - Status: Done

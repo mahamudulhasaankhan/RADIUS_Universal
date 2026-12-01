@@ -1,8 +1,7 @@
 from sqlalchemy import (
-    Column, Integer, BigInteger, String, Boolean, DateTime, Text, ForeignKey,
+    Column, Integer, BigInteger, String, Boolean, DateTime, Text, UniqueConstraint,
 )
-from sqlalchemy.orm import relationship
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.database import Base
 
@@ -20,7 +19,7 @@ class RadUser(Base):
     phone_number = Column(String(20), default="")
     employee_id = Column(String(50), default="")
     department = Column(String(100), default="")
-    creation_date = Column(DateTime, default=datetime.utcnow)
+    creation_date = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class SiteSettings(Base):
@@ -33,7 +32,7 @@ class SiteSettings(Base):
     session_idle_minutes = Column(Integer, default=30)
     maintenance_mode = Column(Boolean, default=False)
     allowed_ips = Column(Text, default="")
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
 class RadGroupCheck(Base):
@@ -74,7 +73,7 @@ class DeviceGroup(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(64), unique=True, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class Nas(Base):
@@ -95,23 +94,29 @@ class Nas(Base):
 
 class NasPermission(Base):
     __tablename__ = "naspermission"
-    __table_args__ = {"extend_existing": True}
+    __table_args__ = (
+        UniqueConstraint("username", "devicegroup", name="uq_naspermission_user_group"),
+        {"extend_existing": True},
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String(64), nullable=False)
     devicegroup = Column(String(64), nullable=False)
     permission_level = Column(String(64), default="Mikrotik-Read")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class CallingStationId(Base):
     __tablename__ = "callingstationid"
-    __table_args__ = {"extend_existing": True}
+    __table_args__ = (
+        UniqueConstraint("username", "ipaddress", name="uq_callingstation_user_ip"),
+        {"extend_existing": True},
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String(64), nullable=False)
     ipaddress = Column(String(45), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class RadCheck(Base):
@@ -168,7 +173,7 @@ class RadAcct(Base):
     framedipv6prefix = Column(String(45), nullable=False)
     framedinterfaceid = Column(String(44), nullable=False)
     delegatedipv6prefix = Column(String(45), nullable=False)
-    radius_class = Column(String(64), nullable=True)
+    radius_class = Column("class", String(64), nullable=True)
 
 
 class RadPostAuth(Base):
@@ -177,7 +182,7 @@ class RadPostAuth(Base):
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     username = Column(String(64), nullable=False)
-    password = Column(String(64), nullable=False)
+    password = Column("pass", String(64), nullable=False)
     reply = Column(String(32), nullable=False)
     authdate = Column(DateTime, nullable=False)
-    radius_class = Column(String(64), nullable=True)
+    radius_class = Column("class", String(64), nullable=True)

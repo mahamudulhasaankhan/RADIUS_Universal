@@ -28,7 +28,7 @@ Ei doc-ta project-e kon FreeRADIUS feature kivabe enable korte hoy seta describe
 ## CoA / Disconnect (roadmap)
 - `mods-enabled/coa` enable koro.
 - `originate-coa` site example follow koro.
-- Django admin button → trigger CoA packet (not yet implemented).
+- FastAPI admin action/API → trigger CoA packet (not yet implemented).
 
 ## rlm_cache (high-volume auth)
 - `mods-enabled/cache` + `cache` in authorize.

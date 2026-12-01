@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import RadCheck, RadUser
 from app.utils import generate_nt_hash
+from app.security import require_admin
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(require_admin)])
 
 
 class VerifyRequest(BaseModel):
@@ -38,7 +39,7 @@ def verify_credentials(payload: VerifyRequest, db: Session = Depends(get_db)):
     )
     if cp is not None:
         return VerifyResponse(ok=cp.value == payload.password)
-    # Django-managed user (radusers) — NT hash stored in password col
+    # Management user record: NT hash is stored in the `radusers` table.
     ru = db.query(RadUser).filter(RadUser.username == payload.username).first()
     if ru is not None:
         return VerifyResponse(ok=ru.password == generate_nt_hash(payload.password))

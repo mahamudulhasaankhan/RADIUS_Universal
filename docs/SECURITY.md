@@ -1,124 +1,29 @@
-# Security Guide
+# Security and Operations
 
-Ei file-e RADIUS Manager-er security posture, secret rotation, git-history
-purge, TLS, firewall ebong FreeRADIUS hardening steps ache.
+## Secrets
+- Live secrets live in `/opt/radius_manager/.env` (root:www-data, mode 640) and `/root/deployment_credentials.txt` (root-only, mode 600).
+- Never commit `.env`, passwords, admin credentials, PostgreSQL DSNs with passwords, or NAS shared secrets.
+- Rotate the PostgreSQL app password and FastAPI admin password with `sudo bash deploy/rotate-secrets.sh`; it restarts FastAPI and FreeRADIUS and verifies health.
+- Treat backups as secret-bearing files; they are root-only under `/var/backups/radius-manager`.
 
-> **Status note:** ei repository public chilo ebong purono commit-e live
-> credential (Django `SECRET_KEY`, MySQL password, fixed root password)
-> chilo. Code theke secret remove kora hoyeche, kintu **purono value gulo
-> compromised dhore nite hobe** — rotate na kore history purge korle labh nei.
+## Network exposure
+- Keep PostgreSQL bound to localhost/private network; do not expose TCP 5432 publicly.
+- RADIUS uses UDP 1812 (authentication) and UDP 1813 (accounting). Allow only the actual NAS/client source addresses where possible.
+- Admin/API traffic should use HTTPS only. `deploy.sh` creates a self-signed certificate for initial setup; replace it with a trusted certificate before public production use.
+- Firewall policy is not automatically changed by the installer to avoid SSH lockout. Review `deploy/harden.sh` and your network before applying rules.
 
-## 1) Secret rotation (first priority)
+## Application controls
+- SQLAdmin and `/api/*` require the configured FastAPI admin credentials.
+- Health endpoint `/healthz` is public and intentionally reveals only service/database status.
+- `SiteSettings.allowed_ips` supports an optional comma-separated IP/CIDR allowlist. Keep it empty only when network controls provide equivalent protection.
+- NAS shared secrets and password hashes must not be included in list/report API responses or logs.
 
-Server-e root hisebe:
+## FreeRADIUS
+- FreeRADIUS remains the authentication protocol engine; FastAPI never handles RADIUS packets.
+- Use long random shared secrets per NAS. Confirm Message-Authenticator support before enforcing `require_message_authenticator = yes` globally.
+- Review TLS certificates and EAP policy before enabling EAP-TLS/PEAP for production users.
 
-```bash
-sudo bash deploy/rotate-secrets.sh
-```
-
-Ei script:
-
-- notun 50-char `DJANGO_SECRET_KEY` + 24-char MySQL app password generate kore
-- MySQL user, `/opt/radius_manager/.env`, FreeRADIUS `mods-available/sql`,
-  `/root/deployment_credentials.txt` update kore
-- `gunicorn` + `freeradius` restart kore, `/healthz` check kore
-
-MySQL **root** password jodi purono hardcoded value hoy, manually rotate korun:
-
-```bash
-sudo mysql
-ALTER USER 'root'@'localhost' IDENTIFIED BY '<new-strong-password>';
-FLUSH PRIVILEGES;
-```
-
-Tarpor `/root/deployment_credentials.txt`-e notun value likhun (root-only, `chmod 600`)।
-`deploy.sh` rerun korle cred file theke root password reuse kore.
-
-### FreeRADIUS NAS secret
-
-Django admin → **Device List** → প্রতিটা NAS-er `secret` field notun random
-value diye save korun, tarpor NAS device-e same secret configure korun.
-`clients.conf`-e `testing123` (default) kokhono production-e rakhaben na.
-
-## 2) Git history purge (destructive — explicit permission lagbe)
-
-Rotation-er por:
-
-```bash
-git clone --mirror https://github.com/mahamudulhasaankhan/RADIUS_Universal.git
-cd RADIUS_Universal.git
-# Replace leaked values (regex) — actual values kokhono commit korben na
-git filter-repo --replace-text ../redactions.txt
-git push --force --all
-git push --force --tags
-```
-
-`redactions.txt` e line format: `literal:<leaked-value>==>REDACTED`.
-
-Sokt warning:
-
-- force-push destructive; team-er sob clone re-clone korte hobe
-- GitHub-e purono object cache thakte pare; sensitive data hole GitHub Support
-  er through'e removal request din
-- jodi repo public-i thake, dhore nin secret already copied — **rotation-i main fix**
-
-## 3) TLS / reverse proxy
-
-`gunicorn` default `0.0.0.0:8000` (HTTP). Production-e ekta reverse proxy diye
-HTTPS terminate korun ebong gunicorn-ke localhost-e bound korun:
-
-```bash
-# /opt/radius_manager/.env
-DJANGO_ALLOWED_HOSTS=radius.example.com
-DJANGO_CSRF_TRUSTED_ORIGINS=https://radius.example.com
-DJANGO_BEHIND_TLS_PROXY=1
-```
-
-```bash
-# /etc/systemd/system/gunicorn.service
-ExecStart=... --bind 127.0.0.1:8000 ...
-# deploy.sh: GUNICORN_BIND=127.0.0.1:8000 sudo -E bash ./deploy.sh
-```
-
-Options:
-
-- **Public domain:** Caddy/Nginx + Let's Encrypt
-- **LAN-only:** internal CA ba self-signed certificate
-- **No TLS now:** অন্তত firewall diye LAN-e restrict korun
-
-## 4) Firewall / fail2ban
-
-```bash
-sudo bash deploy/harden.sh --yes
-```
-
-Script UFW enable kore: SSH (22) + HTTP (80) open, portal port (8000) shudhu
-RFC1918 LAN range theke allow, fail2ban install kore.
-
-> SSH non-default port hole `SSH_PORT=<port>` din, nahole lockout risk.
-
-## 5) File permissions
-
-- `/opt/radius_manager/.env` — `640 root:www-data`
-- `/opt/radius_manager/radius_manager/settings.py` — code-e secret nei
-- gunicorn `www-data` hisebe chole (root na)
-- `/root/deployment_credentials.txt` — `600 root:root`
-
-## 6) FreeRADIUS
-
-- `mods-available/sql`-e `read_clients = yes` — NAS list Django `nas` table theke
-  ashe; NAS add/edit korle FreeRADIUS restart lagbe (`systemctl restart freeradius`)
-- Age theke `clients.conf`-e NAS thakle deploy-er age import korun:
-  `sudo bash deploy/import-clients.sh` (CIDR/range block support kore na —
-  single IP-e vag korte hobe)
-- FreeRADIUS **3.2.x** (3.0 EOL); repo symlink relative, deploy.sh version
-  directory auto-detect kore
-- `security.require_message_authenticator` default `auto` rakhen (BlastRADIUS)
-
-## 7) Health check
-
-```bash
-curl -fsS http://127.0.0.1:8000/healthz
-```
-
-Response: `{"status":"ok","checks":{"database":"ok"}}`
+## Backups and recovery
+- Daily PostgreSQL/config backups are written to `/var/backups/radius-manager` and retained for 14 days.
+- Run a restore drill in a separate database before relying on backups.
+- Django-era tables are retained after the runtime migration; do not drop them until their contents and retention needs are reviewed.

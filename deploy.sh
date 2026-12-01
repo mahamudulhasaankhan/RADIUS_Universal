@@ -1,653 +1,176 @@
-#!/bin/bash
-# No venv activation. Absolute paths to venv binaries.
-# Bundle layout: app/, freeradius/, web/, deploy.sh (no tar extraction required).
-# MySQL root password: reuses /root/deployment_credentials.txt, else MYSQL_ROOT_PASS
-# env var, else a random 24-char password (never hardcoded in this file).
-# Generated DB/Django passwords are 8 chars.
-# Apache on :80 always serves index.html for any URL path.
-# Self-locating: runs from bundle directory (or /root fallback). Uses plain source folders; legacy tar files also supported.
-# Timezone: Asia/Dhaka (system, MySQL, Django) — set automatically.
-# Cron: closes stale RADIUS sessions every 15 min (threshold 30 min).
-#
-# >>> Uses the FreeRADIUS *default* MySQL schema (shipped by freeradius-mysql).
-# >>> Custom tables (radusers, device_groups, naspermission, callingstationid)
-#     are created by Django migrations (managed=True).
+#!/usr/bin/env bash
+set -Eeuo pipefail
 
-echo "=================================================="
-echo " FreeRADIUS Manager deployment — starting"
-echo " $(date)"
-echo "=================================================="
+# FastAPI + PostgreSQL + FreeRADIUS + nginx installer.
+# Usage: sudo bash ./deploy.sh
 
-trap 'echo "❌ FAILED at line $LINENO (exit $?)"' ERR
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+APP_SRC="$ROOT/app_fastapi"
+APP_ROOT=/opt/radius_manager
+ENV_FILE="$APP_ROOT/.env"
+CRED_FILE=/root/deployment_credentials.txt
+DB_NAME="${PG_DB:-radius}"
+DB_USER="${PG_USER:-radius}"
+DB_HOST="${PG_HOST:-localhost}"
+DB_PORT="${PG_PORT:-5432}"
 
-# --- Locate companion files (works from any extraction directory) ---
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -d "$SCRIPT_DIR/app" || -f "$SCRIPT_DIR/radius_manager.tar" ]]; then
-  DEPLOY_DIR="$SCRIPT_DIR"
-else
-  DEPLOY_DIR="/root"
+log() { printf '[radius-manager] %s\n' "$*"; }
+die() { log "ERROR: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "Run with sudo/root."
+[[ -f "$APP_SRC/app/main.py" && -f "$APP_SRC/requirements.txt" ]] || die "Run from repository root; app_fastapi missing."
+[[ "$DB_NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "Invalid PG_DB."
+[[ "$DB_USER" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "Invalid PG_USER."
+command -v systemctl >/dev/null || die "systemd required."
+
+if [[ -x /usr/local/sbin/radius-manager-backup ]]; then
+  log "Creating pre-deploy backup..."
+  /usr/local/sbin/radius-manager-backup
 fi
 
-APP_SRC="$DEPLOY_DIR/app_fastapi"
-FREERADIUS_SRC="$DEPLOY_DIR/freeradius"
-INDEX_HTML="$DEPLOY_DIR/web/index.html"
-REQUIREMENTS="$DEPLOY_DIR/app/requirements.txt"
-LEGACY_PROJECT_TAR="$DEPLOY_DIR/radius_manager.tar"
-LEGACY_FREERADIUS_TAR="$DEPLOY_DIR/freeradius-config.tar"
-LEGACY_INDEX_HTML="$DEPLOY_DIR/index.html"
-LEGACY_REQUIREMENTS="$DEPLOY_DIR/requirements.txt"
-
-echo "   using files from: $DEPLOY_DIR"
-
-DB_NAME="radius"
-DB_USER="radius"
-CRED_FILE="/root/deployment_credentials.txt"
-
-gen_pass() { local len="${1:-8}"; tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$len"; }
-
-echo "[1/10] Checking required files..."
-MISSING=0
-for f in "$INDEX_HTML" "$REQUIREMENTS"; do
-  if [[ -f "$f" ]]; then echo "   ✔ $f"; else echo "   ✘ MISSING: $f"; MISSING=1; fi
-done
-if [[ -d "$APP_SRC" && -f "$APP_SRC/app/main.py" ]]; then
-  echo "   ✔ $APP_SRC (FastAPI source)"
-elif [[ -f "$LEGACY_PROJECT_TAR" ]]; then
-  echo "   ✔ $LEGACY_PROJECT_TAR (legacy tar mode)"
-else
-  echo "   ✘ MISSING: $APP_SRC/app/main.py"; MISSING=1
-fi
-if [[ -d "$FREERADIUS_SRC" ]]; then
-  echo "   ✔ $FREERADIUS_SRC (FreeRADIUS config)"
-elif [[ -f "$LEGACY_FREERADIUS_TAR" ]]; then
-  echo "   ✔ $LEGACY_FREERADIUS_TAR (legacy tar mode)"
-else
-  echo "   ✘ MISSING: $FREERADIUS_SRC or $LEGACY_FREERADIUS_TAR"; MISSING=1
-fi
-[[ $MISSING -eq 0 ]] || { echo "❌ Aborting — fix missing files above."; exit 1; }
-
-echo "[2/10] Generating/loading credentials..."
-DJ_USER="admin"
-DJ_EMAIL="admin@localhost"
-if [[ -f "$CRED_FILE" ]]; then
-  EXISTING_ROOT_PASS="$(awk -F': *' '/^\[MySQL root\]/{f=1; next} /^\[/{f=0} f && /^password/{print $2; exit}' "$CRED_FILE")"
-  EXISTING_DB_PASS="$(awk -F': *' '/^db pass/{print $2; exit}' "$CRED_FILE")"
-  EXISTING_DJ_PASS="$(awk -F': *' '/^password/{p=$2} END{print p}' "$CRED_FILE")"
-  EXISTING_DJ_SECRET="$(awk '/^\[Django SECRET_KEY\]/{getline; print; exit}' "$CRED_FILE")"
-fi
-
-# MySQL root password: env override > existing credentials > random
-if [[ -n "${MYSQL_ROOT_PASS:-}" ]]; then
-  echo "   ✔ using MYSQL_ROOT_PASS from environment"
-elif [[ -n "${EXISTING_ROOT_PASS:-}" ]]; then
-  MYSQL_ROOT_PASS="$EXISTING_ROOT_PASS"
-  echo "   ✔ reusing existing MySQL root password from $CRED_FILE"
-else
-  MYSQL_ROOT_PASS="$(gen_pass 24)"
-  echo "   ✔ generated new MySQL root password (saved in $CRED_FILE)"
-fi
-
-if [[ -n "${EXISTING_DB_PASS:-}" && -n "${EXISTING_DJ_PASS:-}" && -n "${EXISTING_DJ_SECRET:-}" ]]; then
-  DB_PASS="$EXISTING_DB_PASS"
-  DJ_PASS="$EXISTING_DJ_PASS"
-  DJ_SECRET_KEY="$EXISTING_DJ_SECRET"
-  echo "   ✔ reusing existing credentials from $CRED_FILE"
-else
-  DB_PASS="$(gen_pass 8)"
-  DJ_PASS="$(gen_pass 8)"
-  DJ_SECRET_KEY="$(gen_pass 50)"
-  echo "   ✔ generated new credentials"
-fi
-
-umask 077
-cat >"$CRED_FILE" <<EOF
-==================================================
- FreeRADIUS Manager — Deployment Credentials
- Generated: $(date -u +"%Y-%m-%d %H:%M:%S UTC")
-==================================================
-
-[MySQL root]
-user      : root
-password  : ${MYSQL_ROOT_PASS}
-
-[MySQL application DB]
-database  : ${DB_NAME}
-db user   : ${DB_USER}
-db pass   : ${DB_PASS}
-host      : localhost
-port      : 3306
-
-[Django superuser]
-username  : ${DJ_USER}
-email     : ${DJ_EMAIL}
-password  : ${DJ_PASS}
-
-[Django SECRET_KEY]
-${DJ_SECRET_KEY}
-
-[Timezone]
-system    : Asia/Dhaka
-mysql     : +06:00
-django    : Asia/Dhaka
-==================================================
-EOF
-chmod 600 "$CRED_FILE"
-echo "   ✔ credentials written to $CRED_FILE"
-
-echo "[3/10] Installing system packages..."
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -y || { echo "❌ apt-get update failed"; exit 1; }
-apt-get install -y python3 python3-dev python3-venv python3-pip postgresql postgresql-contrib libpq-dev build-essential pkg-config freeradius freeradius-postgresql freeradius-utils nginx curl tar \
-  || { echo "❌ apt-get install failed"; exit 1; }
-echo "   ✔ packages installed"
+log "Installing system packages..."
+apt-get update -y
+apt-get install -y postgresql postgresql-contrib libpq-dev freeradius freeradius-postgresql freeradius-utils nginx python3 python3-venv python3-pip openssl curl
 
-# Detect the installed FreeRADIUS config directory (3.0, 3.2, ...)
-FR_CONF_DIR="$(ls -d /etc/freeradius/[0-9]* 2>/dev/null | sort -V | tail -n1)"
-[[ -n "$FR_CONF_DIR" ]] || FR_CONF_DIR="/etc/freeradius/3.0"
-FREERADIUS_SCHEMA="$FR_CONF_DIR/mods-config/sql/main/postgresql/schema.sql"
-echo "   ✔ FreeRADIUS config dir: $FR_CONF_DIR"
+FR_CONF_DIR="$(find /etc/freeradius -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]+\.[0-9]+' | sort -V | tail -n1)"
+[[ -n "$FR_CONF_DIR" ]] || die "FreeRADIUS config directory not found."
 
-if [[ ! -f "$FREERADIUS_SCHEMA" ]]; then
-  echo "❌ FreeRADIUS default schema not found at $FREERADIUS_SCHEMA"
-  echo "   (expected from the freeradius-mysql package)"
-  exit 1
+PG_APP_PASSWORD="${PG_APP_PASSWORD:-}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
+if [[ -f "$CRED_FILE" ]]; then
+  [[ -n "$PG_APP_PASSWORD" ]] || PG_APP_PASSWORD="$(awk -F': *' '/^\[PostgreSQL application DB\]/{f=1;next} /^\[/{f=0} f&&/^password/{print $2;exit}' "$CRED_FILE")"
+  [[ -n "$ADMIN_PASSWORD" ]] || ADMIN_PASSWORD="$(awk -F': *' '/^\[FastAPI Admin\]/{f=1;next} /^\[/{f=0} f&&/^password/{print $2;exit}' "$CRED_FILE")"
 fi
-echo "   ✔ FreeRADIUS default schema available: $FREERADIUS_SCHEMA"
+PG_APP_PASSWORD="${PG_APP_PASSWORD:-$(openssl rand -hex 32)}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-$(openssl rand -hex 32)}"
+ADMIN_SECRET="$(openssl rand -hex 48)"
 
-echo "   Setting system timezone to Asia/Dhaka + enabling NTP..."
-timedatectl set-timezone Asia/Dhaka || { echo "❌ timedatectl set-timezone failed"; exit 1; }
-timedatectl set-ntp true || echo "   ⚠ NTP enable failed (continuing)"
-SYS_TZ="$(timedatectl show --property=Timezone --value)"
-SYS_NTP="$(timedatectl show --property=NTP --value)"
-echo "   ✔ system timezone: $SYS_TZ / NTP: $SYS_NTP"
-
-echo "[4/10] Setting up PostgreSQL DB/user..."
-# Ensure cluster is running
-systemctl enable postgresql >/dev/null 2>&1 || true
-systemctl restart postgresql || { echo "❌ postgresql failed to start"; exit 1; }
-
-# Set postgres superuser password (reuse MYSQL_ROOT_PASS var name as DB root pass)
-sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL || { echo "❌ failed to set postgres password"; exit 1; }
-ALTER USER postgres WITH PASSWORD '${MYSQL_ROOT_PASS}';
-SQL
-
-# Create DB + user (idempotent)
-sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL || { echo "❌ failed to create DB/user"; exit 1; }
-DO $$
+log "Preparing PostgreSQL..."
+systemctl enable --now postgresql
+runuser -u postgres -- psql -v ON_ERROR_STOP=1 <<SQL
+DO \$\$
 BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${DB_USER}') THEN
-    CREATE ROLE ${DB_USER} LOGIN PASSWORD '${DB_PASS}';
-  ELSE
-    ALTER ROLE ${DB_USER} WITH PASSWORD '${DB_PASS}';
-  END IF;
+ IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='${DB_USER}') THEN
+  CREATE ROLE ${DB_USER} LOGIN PASSWORD '${PG_APP_PASSWORD}';
+ ELSE
+  ALTER ROLE ${DB_USER} WITH LOGIN PASSWORD '${PG_APP_PASSWORD}';
+ END IF;
 END
-$$;
-SELECT 'CREATE DATABASE ${DB_NAME}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${DB_NAME}')\gexec
-GRANT ALL PRIVILEGES ON DATABASE ${DB_NAME} TO ${DB_USER};
+\$\$;
+SELECT 'CREATE DATABASE ${DB_NAME} OWNER ${DB_USER}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='${DB_NAME}')\gexec
+ALTER DATABASE ${DB_NAME} OWNER TO ${DB_USER};
+ALTER DATABASE ${DB_NAME} SET timezone TO 'Asia/Dhaka';
 SQL
 
-# Timezone for the database
-sudo -u postgres psql -d "${DB_NAME}" -c "ALTER DATABASE ${DB_NAME} SET timezone TO 'Asia/Dhaka';" >/dev/null 2>&1 || true
-
-echo "   ✔ DB '$DB_NAME' + user '$DB_USER' ready (PostgreSQL)"
-
-# ─────────────────────────────────────────────────────────────────
-#  Import FreeRADIUS's own default schema (idempotent)
-# ─────────────────────────────────────────────────────────────────
-echo "   Importing FreeRADIUS default PostgreSQL schema..."
-RADCHECK_EXISTS=$(sudo -u postgres psql -d "${DB_NAME}" -tAc \
-  "SELECT 1 FROM information_schema.tables WHERE table_name='radcheck' LIMIT 1;" 2>/dev/null)
-if [[ -z "$RADCHECK_EXISTS" ]]; then
-  sudo -u postgres psql -d "${DB_NAME}" -v ON_ERROR_STOP=1 -f "$FREERADIUS_SCHEMA" \
-    || { echo "❌ FreeRADIUS schema import failed"; exit 1; }
-  # Grant ownership/privileges to app user
-  sudo -u postgres psql -d "${DB_NAME}" -c "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${DB_USER};" >/dev/null 2>&1 || true
-  echo "   ✔ FreeRADIUS default schema imported"
-else
-  echo "   ✔ FreeRADIUS tables already present — skipping schema import"
+SCHEMA="$FR_CONF_DIR/mods-config/sql/main/postgresql/schema.sql"
+[[ -r "$SCHEMA" ]] || die "PostgreSQL FreeRADIUS schema missing."
+if ! runuser -u postgres -- psql -d "$DB_NAME" -Atc "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='radcheck'" | grep -q 1; then
+  runuser -u postgres -- psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -f "$SCHEMA"
 fi
-
-# ─────────────────────────────────────────────────────────────────
-#  Ensure 'nas.device_group' exists (needed by the Nas model which is
-#  managed=False — FreeRADIUS's default schema does not include it)
-# ─────────────────────────────────────────────────────────────────
-echo "   Ensuring 'nas.device_group' column exists..."
-COL_EXISTS=$(sudo -u postgres psql -d "${DB_NAME}" -tAc \
-  "SELECT COUNT(*) FROM information_schema.columns
-   WHERE table_schema='public' AND table_name='nas' AND column_name='device_group';" 2>/dev/null)
-if [[ "$COL_EXISTS" -eq 0 ]]; then
-  sudo -u postgres psql -d "${DB_NAME}" -v ON_ERROR_STOP=1 \
-    -c "ALTER TABLE nas ADD COLUMN device_group VARCHAR(64);" \
-    || { echo "❌ failed to add device_group column"; exit 1; }
-  echo "   ✔ device_group column added to nas"
-else
-  echo "   ✔ device_group column already exists"
-fi
-
-if [[ "${RESET_DJANGO_TABLES:-0}" == "1" ]]; then
-  echo "   Dropping Django-managed tables (RESET_DJANGO_TABLES=1)..."
-  mysql -u root -p"${MYSQL_ROOT_PASS}" "${DB_NAME}" <<'SQL' || { echo "❌ failed to drop Django tables"; exit 1; }
-SET FOREIGN_KEY_CHECKS=0;
-DROP TABLE IF EXISTS
-  django_content_type, django_migrations, django_session, django_admin_log,
-  auth_permission, auth_group_permissions, auth_group,
-  auth_user_groups, auth_user_user_permissions, auth_user,
-  radusers, device_groups, naspermission, callingstationid;
-SET FOREIGN_KEY_CHECKS=1;
+runuser -u postgres -- psql -d "$DB_NAME" -v ON_ERROR_STOP=1 <<SQL
+ALTER TABLE nas ADD COLUMN IF NOT EXISTS device_group varchar(64);
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${DB_USER};
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${DB_USER};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${DB_USER};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ${DB_USER};
 SQL
-  echo "   ✔ Django tables dropped"
-else
-  echo "   ✔ preserving existing Django/app tables (set RESET_DJANGO_TABLES=1 for clean rebuild)"
-fi
 
-echo "[5/10] Installing FreeRADIUS config..."
-if [[ -d "$FREERADIUS_SRC" ]]; then
-  mkdir -p "$FR_CONF_DIR"
-  cp -a "$FREERADIUS_SRC/." "$FR_CONF_DIR/" || { echo "❌ freeradius config copy failed"; exit 1; }
-elif [[ -f "$LEGACY_FREERADIUS_TAR" ]]; then
-  tar -xf "$LEGACY_FREERADIUS_TAR" -C / || { echo "❌ freeradius tar extract failed"; exit 1; }
-else
-  echo "❌ No FreeRADIUS config source found"; exit 1
-fi
-chown -R freerad:freerad "$FR_CONF_DIR" 2>/dev/null || true
+log "Deploying FastAPI app..."
+systemctl stop radius-manager.service 2>/dev/null || true
+install -d -o root -g www-data -m 0750 "$APP_ROOT"
+tar --exclude='.venv' --exclude='__pycache__' --exclude='.pytest_cache' -C "$APP_SRC" -cf - . | tar -C "$APP_ROOT" -xf -
+python3 -m venv --clear "$APP_ROOT/.venv"
+"$APP_ROOT/.venv/bin/python" -m pip install --upgrade pip
+"$APP_ROOT/.venv/bin/pip" install -r "$APP_ROOT/requirements.txt"
+cat >"$ENV_FILE" <<EOF
+DATABASE_URL=postgresql+psycopg://${DB_USER}:${PG_APP_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}
+ADMIN_USER=admin
+ADMIN_PASS=${ADMIN_PASSWORD}
+ADMIN_SECRET=${ADMIN_SECRET}
+COOKIE_SECURE=1
+DEBUG=0
+EOF
+chown root:www-data "$ENV_FILE"; chmod 0640 "$ENV_FILE"
+chown -R root:www-data "$APP_ROOT"
+chmod -R g+rX,o-rwx "$APP_ROOT"
+chmod 0640 "$ENV_FILE"
+set -a; . "$ENV_FILE"; set +a
+runuser -u www-data -- bash -c "cd '$APP_ROOT' && '$APP_ROOT/.venv/bin/alembic' -c alembic.ini upgrade head"
+
+log "Configuring FreeRADIUS PostgreSQL module..."
+cp -a "$ROOT/freeradius/." "$FR_CONF_DIR/"
 SQLCONF="$FR_CONF_DIR/mods-available/sql"
-if [[ -f "$SQLCONF" ]]; then
-  sed -i "s/^\(\s*\)server\s*=.*/\1server = \"localhost\"/"      "$SQLCONF" || true
-  sed -i "s/^\(\s*\)port\s*=.*/\1port = 5432/"                  "$SQLCONF" || true
-  sed -i "s/^\(\s*\)login\s*=.*/\1login = \"${DB_USER}\"/"       "$SQLCONF" || true
-  sed -i "s/^\(\s*\)password\s*=.*/\1password = \"${DB_PASS}\"/" "$SQLCONF" || true
-  sed -i "s/^\(\s*\)radius_db\s*=.*/\1radius_db = \"${DB_NAME}\"/" "$SQLCONF" || true
-  sed -i "s/^\(\s*\)#\?\s*read_clients\s*=.*/\1read_clients = yes/" "$SQLCONF" || true
-  if grep -q "^\s*read_clients\s*=\s*yes" "$SQLCONF"; then
-    echo "   ✔ sql module patched (read_clients = yes — NAS managed from Django)"
-  else
-    echo "   ⚠ read_clients could not be enabled — set it manually in $SQLCONF"
-  fi
-else
-  echo "   ⚠ $SQLCONF not found (skipping patch)"
+sed -i -E 's/^[[:space:]]*dialect[[:space:]]*=.*/       dialect = "postgresql"/' "$SQLCONF"
+sed -i -E 's/^[[:space:]]*port[[:space:]]*=.*/\tport = 5432/' "$SQLCONF"
+sed -i -E "s/^[[:space:]]*login[[:space:]]*=.*/\tlogin = \"${DB_USER}\"/" "$SQLCONF"
+sed -i -E "s/^[[:space:]]*password[[:space:]]*=.*/\tpassword = \"${PG_APP_PASSWORD}\"/" "$SQLCONF"
+sed -i -E "s/^[[:space:]]*radius_db[[:space:]]*=.*/\tradius_db = \"${DB_NAME}\"/" "$SQLCONF"
+sed -i -E 's/^[[:space:]]*#?[[:space:]]*read_clients[[:space:]]*=.*/read_clients = yes/' "$SQLCONF"
+ln -sfn ../mods-available/sql "$FR_CONF_DIR/mods-enabled/sql"
+chown -R freerad:freerad "$FR_CONF_DIR"
+
+install -m 0644 "$ROOT/deploy/radius-manager.service" /etc/systemd/system/radius-manager.service
+systemctl daemon-reload; systemctl enable radius-manager.service
+
+log "Configuring nginx TLS..."
+install -d -o root -g www-data -m 0750 /etc/ssl/radius-manager
+if [[ ! -s /etc/ssl/radius-manager/cert.pem || ! -s /etc/ssl/radius-manager/key.pem ]]; then
+  openssl req -x509 -nodes -days 825 -newkey rsa:3072 -keyout /etc/ssl/radius-manager/key.pem -out /etc/ssl/radius-manager/cert.pem -subj "/CN=$(hostname -f 2>/dev/null || hostname)" >/dev/null 2>&1
 fi
-
-echo "[6/10] Installing Django project..."
-mkdir -p /opt/radius_manager
-if [[ -d "$APP_SRC" && -f "$APP_SRC/app/main.py" ]]; then
-  rm -rf /opt/radius_manager
-  mkdir -p /opt/radius_manager
-  cp -a "$APP_SRC/." /opt/radius_manager/ || { echo "❌ fastapi source copy failed"; exit 1; }
-  PROJECT_ROOT="/opt/radius_manager"
-else
-  echo "❌ No FastAPI source found"; exit 1
-fi
-echo "   ✔ project root: $PROJECT_ROOT"
-
-# Ensure app migrations exist in deployed bundle (critical for custom managed tables)
-RADIUS_AUTH_MIG_DIR="$(find "$PROJECT_ROOT" -maxdepth 4 -type d -path '*/radius_auth/migrations' | head -n1)"
-if [[ -n "$RADIUS_AUTH_MIG_DIR" ]]; then
-  if ! find "$RADIUS_AUTH_MIG_DIR" -maxdepth 1 -type f -name '[0-9]*_*.py' | grep -q .; then
-    echo "   ⚠ no radius_auth migrations found; installing bundled initial migration"
-    cat > "$RADIUS_AUTH_MIG_DIR/0001_initial_app.py" <<'PY'
-# Generated for radius_auth
-from django.db import migrations, models
-
-
-class Migration(migrations.Migration):
-
-    initial = True
-
-    dependencies = []
-
-    operations = [
-        migrations.CreateModel(
-            name='Nas',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('nasname', models.CharField(max_length=128, verbose_name='Device IP')),
-                ('shortname', models.CharField(blank=True, max_length=32)),
-                ('type', models.CharField(blank=True, max_length=30)),
-                ('ports', models.IntegerField(blank=True, null=True)),
-                ('secret', models.CharField(blank=True, max_length=60)),
-                ('server', models.CharField(blank=True, max_length=64)),
-                ('community', models.CharField(blank=True, max_length=50)),
-                ('description', models.CharField(blank=True, max_length=200)),
-                ('device_group', models.CharField(blank=True, max_length=64, null=True)),
-            ],
-            options={'verbose_name': 'Device List', 'db_table': 'nas', 'ordering': ['nasname'], 'managed': False},
-        ),
-        migrations.CreateModel(
-            name='RadAcct',
-            fields=[
-                ('radacctid', models.BigAutoField(primary_key=True, serialize=False)),
-                ('acctsessionid', models.CharField(max_length=64)),
-                ('acctuniqueid', models.CharField(max_length=32)),
-                ('username', models.CharField(max_length=64)),
-                ('realm', models.CharField(blank=True, max_length=64, null=True)),
-                ('nasipaddress', models.CharField(max_length=15)),
-                ('nasportid', models.CharField(blank=True, max_length=32, null=True)),
-                ('nasporttype', models.CharField(blank=True, max_length=32, null=True)),
-                ('acctstarttime', models.DateTimeField(blank=True, null=True)),
-                ('acctupdatetime', models.DateTimeField(blank=True, null=True)),
-                ('acctstoptime', models.DateTimeField(blank=True, null=True)),
-                ('acctinterval', models.IntegerField(blank=True, null=True)),
-                ('acctsessiontime', models.BigIntegerField(blank=True, null=True)),
-                ('acctauthentic', models.CharField(blank=True, max_length=32, null=True)),
-                ('connectinfo_start', models.CharField(blank=True, max_length=128, null=True)),
-                ('connectinfo_stop', models.CharField(blank=True, max_length=128, null=True)),
-                ('acctinputoctets', models.BigIntegerField(blank=True, null=True)),
-                ('acctoutputoctets', models.BigIntegerField(blank=True, null=True)),
-                ('calledstationid', models.CharField(max_length=50)),
-                ('callingstationid', models.CharField(max_length=50)),
-                ('acctterminatecause', models.CharField(max_length=32)),
-                ('servicetype', models.CharField(blank=True, max_length=32, null=True)),
-                ('framedprotocol', models.CharField(blank=True, max_length=32, null=True)),
-                ('framedipaddress', models.CharField(max_length=15)),
-                ('framedipv6address', models.CharField(max_length=45)),
-                ('framedipv6prefix', models.CharField(max_length=45)),
-                ('framedinterfaceid', models.CharField(max_length=44)),
-                ('delegatedipv6prefix', models.CharField(max_length=45)),
-                ('radius_class', models.CharField(blank=True, db_column='class', max_length=64, null=True)),
-            ],
-            options={'verbose_name': 'Session Record', 'verbose_name_plural': 'Session Records', 'db_table': 'radacct', 'ordering': ['-acctstarttime'], 'managed': False},
-        ),
-        migrations.CreateModel(
-            name='RadGroupCheck',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('groupname', models.CharField(max_length=64)),
-                ('attribute', models.CharField(max_length=64)),
-                ('op', models.CharField(default='==', max_length=2)),
-                ('value', models.CharField(max_length=253)),
-            ],
-            options={'verbose_name': 'Group Check', 'db_table': 'radgroupcheck', 'managed': False},
-        ),
-        migrations.CreateModel(
-            name='RadGroupReply',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('groupname', models.CharField(max_length=64)),
-                ('attribute', models.CharField(max_length=64)),
-                ('op', models.CharField(default='=', max_length=2)),
-                ('value', models.CharField(max_length=253)),
-            ],
-            options={'verbose_name': 'Group Permission', 'db_table': 'radgroupreply', 'managed': False},
-        ),
-        migrations.CreateModel(
-            name='RadPostAuth',
-            fields=[
-                ('id', models.BigAutoField(primary_key=True, serialize=False)),
-                ('username', models.CharField(max_length=64)),
-                ('password', models.CharField(db_column='pass', max_length=64)),
-                ('reply', models.CharField(max_length=32)),
-                ('authdate', models.DateTimeField()),
-                ('radius_class', models.CharField(blank=True, db_column='class', max_length=64, null=True)),
-            ],
-            options={'verbose_name': 'Auth Log', 'verbose_name_plural': 'Auth Logs', 'db_table': 'radpostauth', 'ordering': ['-authdate'], 'managed': False},
-        ),
-        migrations.CreateModel(
-            name='RadUserGroup',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('username', models.CharField(max_length=64)),
-                ('groupname', models.CharField(max_length=64)),
-                ('priority', models.IntegerField(default=1)),
-            ],
-            options={'verbose_name': 'User Group', 'db_table': 'radusergroup', 'managed': False},
-        ),
-        migrations.CreateModel(
-            name='DeviceGroup',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('name', models.CharField(max_length=64, unique=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-            ],
-            options={'verbose_name': 'Device Group', 'db_table': 'device_groups', 'ordering': ['name'], 'managed': True},
-        ),
-        migrations.CreateModel(
-            name='OnlineSession',
-            fields=[],
-            options={'verbose_name': 'Online Session', 'verbose_name_plural': 'Online Sessions', 'proxy': True, 'indexes': [], 'constraints': []},
-            bases=('radius_auth.radacct',),
-        ),
-        migrations.CreateModel(
-            name='CallingStationId',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('username', models.CharField(max_length=64)),
-                ('ipaddress', models.CharField(max_length=45)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-            ],
-            options={'verbose_name': 'Calling Station ID', 'db_table': 'callingstationid', 'ordering': ['username', 'ipaddress'], 'managed': True, 'unique_together': {('username', 'ipaddress')}},
-        ),
-        migrations.CreateModel(
-            name='NasPermission',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('username', models.CharField(max_length=64)),
-                ('devicegroup', models.CharField(max_length=64)),
-                ('permission_level', models.CharField(blank=True, default='Mikrotik-Read', max_length=64)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-            ],
-            options={'verbose_name': 'Device Permission', 'db_table': 'naspermission', 'ordering': ['username', 'devicegroup'], 'managed': True, 'unique_together': {('username', 'devicegroup')}},
-        ),
-        migrations.CreateModel(
-            name='RadUser',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('is_active', models.BooleanField(default=True)),
-                ('username', models.CharField(max_length=64, unique=True)),
-                ('password', models.CharField(max_length=255)),
-                ('full_name', models.CharField(blank=True, max_length=255)),
-                ('email', models.EmailField(blank=True, max_length=255)),
-                ('phone_number', models.CharField(blank=True, max_length=20)),
-                ('employee_id', models.CharField(blank=True, max_length=50)),
-                ('department', models.CharField(blank=True, max_length=100)),
-                ('creation_date', models.DateTimeField(auto_now_add=True)),
-            ],
-            options={
-                'verbose_name': 'Radius User',
-                'db_table': 'radusers',
-                'indexes': [
-                    models.Index(fields=['username'], name='radusers_usernam_4f9b4c_idx'),
-                    models.Index(fields=['is_active'], name='radusers_is_acti_115fdd_idx'),
-                    models.Index(fields=['username', 'is_active'], name='radusers_usernam_296a25_idx'),
-                    models.Index(fields=['email'], name='radusers_email_64fc2f_idx'),
-                    models.Index(fields=['full_name'], name='radusers_full_na_0c0e1f_idx'),
-                    models.Index(fields=['department'], name='radusers_departm_91d7d6_idx'),
-                    models.Index(fields=['creation_date'], name='radusers_creatio_27ffb8_idx'),
-                ],
-            },
-        ),
-    ]
-PY
-  fi
-fi
-
-cd "$PROJECT_ROOT" || { echo "❌ cannot cd to project root"; exit 1; }
-
-echo "   Creating virtualenv (NOT activated — absolute paths used)..."
-if [[ -d "$PROJECT_ROOT/venv" ]]; then rm -rf "$PROJECT_ROOT/venv"; fi
-chown -R root:www-data "$PROJECT_ROOT"
-chmod -R g+rX,o-rwx "$PROJECT_ROOT"
-chmod 750 "$PROJECT_ROOT"
-
-python3 -m venv --copies "$PROJECT_ROOT/venv" || { echo "❌ venv creation failed"; exit 1; }
-
-VPY="$PROJECT_ROOT/venv/bin/python"
-VPIP="$PROJECT_ROOT/venv/bin/pip"
-
-if [[ ! -x "$VPY" ]]; then
-    echo "❌ Virtual environment Python is not executable"
-    ls -la "$PROJECT_ROOT/venv/bin/"
-    exit 1
-fi
-"$VPY" --version || exit 1
-
-"$VPY" -m pip install --upgrade pip || { echo "❌ pip upgrade failed"; exit 1; }
-"$VPIP" install -r "$REQUIREMENTS" || { echo "❌ pip install requirements failed"; exit 1; }
-"$VPIP" install packaging whitenoise || { echo "❌ pip install packaging/whitenoise failed"; exit 1; }
-chown -R root:www-data "$PROJECT_ROOT/venv"
-chmod -R g+rX,o-rwx "$PROJECT_ROOT/venv"
-echo "   ✔ dependencies installed"
-
-echo "[7/10] Writing environment configuration..."
-SETTINGS_FILE="$(find "$PROJECT_ROOT" -maxdepth 3 -name settings.py | head -n1)"
-[[ -n "$SETTINGS_FILE" ]] || { echo "❌ settings.py not found"; exit 1; }
-echo "   settings: $SETTINGS_FILE"
-
-ENV_FILE="$PROJECT_ROOT/.env"
-HOST_IP="$(hostname -I | awk '{print $1}')"
-HOST_NAME="$(hostname)"
-
-umask 077
-cat >"$ENV_FILE" <<EOF_ENV
-# Generated by deploy.sh — DO NOT COMMIT.
-# All values are read by radius_manager/settings.py via os.environ.
-# Re-running deploy.sh reuses /root/deployment_credentials.txt values.
-DJANGO_SECRET_KEY=${DJ_SECRET_KEY}
-DJANGO_DEBUG=0
-DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,${HOST_IP},${HOST_NAME}
-DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000,http://${HOST_IP}:8000
-DJANGO_DB_ENGINE=django.db.backends.mysql
-DJANGO_DB_NAME=${DB_NAME}
-DJANGO_DB_USER=${DB_USER}
-DJANGO_DB_PASSWORD=${DB_PASS}
-DJANGO_DB_HOST=localhost
-DJANGO_DB_PORT=3306
-DJANGO_TIME_ZONE=Asia/Dhaka
-DJANGO_STATIC_ROOT=${PROJECT_ROOT}/staticfiles
-DJANGO_BEHIND_TLS_PROXY=0
-EOF_ENV
-chmod 640 "$ENV_FILE"
-chown root:www-data "$ENV_FILE" 2>/dev/null || true
-umask 022
-echo "   ✔ $ENV_FILE written (mode 640)"
-
-# Export for the management commands below
-set -a
-# shellcheck disable=SC1090
-. "$ENV_FILE"
-set +a
-echo "   ✔ settings patched (env-driven, no secrets in code)"
-
-echo "   Running Alembic migrations..."
-"$VPY" -m alembic -c "$PROJECT_ROOT/alembic.ini" upgrade head || { echo "❌ alembic upgrade failed"; exit 1; }
-echo "   ✔ migrations done"
-
-echo "   FastAPI admin credentials come from env (ADMIN_USER/ADMIN_PASS)."
-
-mkdir -p /var/log/radius-manager
-BACKUP_CMD="30 2 * * * /usr/local/sbin/radius-manager-backup >> /var/log/radius-manager/backup.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'radius-manager-backup' || true; echo "$BACKUP_CMD" ) | crontab -
-if [[ -f "$DEPLOY_DIR/deploy/backup.sh" ]]; then
-  install -m 750 -o root -g root "$DEPLOY_DIR/deploy/backup.sh" /usr/local/sbin/radius-manager-backup
-  echo "   ✔ backup script installed (/usr/local/sbin/radius-manager-backup)"
-else
-  echo "   ⚠ deploy/backup.sh missing — backup cron will fail until it is added"
-fi
-
-cat >/etc/logrotate.d/radius-manager <<'EOFLOG'
-/var/log/radius-manager/*.log {
-    weekly
-    rotate 8
-    compress
-    delaycompress
-    missingok
-    notifempty
-    copytruncate
+chown root:www-data /etc/ssl/radius-manager/{key.pem,cert.pem}; chmod 0640 /etc/ssl/radius-manager/key.pem; chmod 0644 /etc/ssl/radius-manager/cert.pem
+cat >/etc/nginx/sites-available/radius-manager <<'NGINX'
+server {
+ listen 80 default_server;
+ listen [::]:80 default_server;
+ server_name _;
+ return 301 https://$host$request_uri;
 }
-EOFLOG
-echo "   ✔ logrotate config installed"
+server {
+ listen 443 ssl default_server;
+ listen [::]:443 ssl default_server;
+ server_name _;
+ ssl_certificate /etc/ssl/radius-manager/cert.pem;
+ ssl_certificate_key /etc/ssl/radius-manager/key.pem;
+ ssl_protocols TLSv1.2 TLSv1.3;
+ client_max_body_size 10m;
+ location / {
+  proxy_pass http://127.0.0.1:8000;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_read_timeout 120s;
+ }
+}
+NGINX
+ln -sfn ../sites-available/radius-manager /etc/nginx/sites-enabled/radius-manager
+[[ ! -L /etc/nginx/sites-enabled/default ]] || rm -f /etc/nginx/sites-enabled/default
+nginx -t; systemctl enable nginx
 
-echo "[8/10] Setting up uvicorn service (FastAPI on ${GUNICORN_BIND:-0.0.0.0:8000})..."
-systemctl daemon-reload
-systemctl enable uvicorn || true
-systemctl restart uvicorn || { echo "❌ uvicorn failed — check: journalctl -u uvicorn -n 50"; }
+cat >"$CRED_FILE" <<EOF
+[PostgreSQL application DB]
+database: ${DB_NAME}
+user: ${DB_USER}
+password: ${PG_APP_PASSWORD}
+host: ${DB_HOST}
+port: ${DB_PORT}
+
+[FastAPI Admin]
+username: admin
+password: ${ADMIN_PASSWORD}
+EOF
+chmod 0600 "$CRED_FILE"
+install -m 0750 -o root -g root "$ROOT/deploy/backup.sh" /usr/local/sbin/radius-manager-backup
+( crontab -l 2>/dev/null | grep -v radius-manager-backup || true; echo '30 2 * * * /usr/local/sbin/radius-manager-backup' ) | crontab -
+
+log "Restarting services..."
+systemctl restart postgresql radius-manager.service freeradius nginx
 sleep 2
-systemctl is-active uvicorn && echo "   ✔ uvicorn active" || echo "   ⚠ uvicorn NOT active"
-
-echo "[9/10] Configuring Nginx — HTTPS reverse proxy to gunicorn on :8000..."
-# Disable Apache if present from older installs (idempotent).
-systemctl stop apache2 >/dev/null 2>&1 || true
-systemctl disable apache2 >/dev/null 2>&1 || true
-
-cat >/etc/nginx/sites-available/radius-manager <<'EOF3'
-server {
-    listen 80 default_server;
-    listen [::]:80 default_server;
-    server_name _;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl default_server;
-    listen [::]:443 ssl default_server;
-    server_name _;
-
-    ssl_certificate     /etc/ssl/radius-manager/cert.pem;
-    ssl_certificate_key /etc/ssl/radius-manager/key.pem;
-    ssl_protocols       TLSv1.2 TLSv1.3;
-    ssl_ciphers         HIGH:!aNULL:!MD5;
-
-    client_max_body_size 10M;
-
-    location /static/ {
-        alias ${PROJECT_ROOT}/staticfiles/;
-        expires 30d;
-        access_log off;
-    }
-
-    location / {
-        proxy_pass         http://127.0.0.1:8000;
-        proxy_http_version 1.1;
-        proxy_set_header   Host              $host;
-        proxy_set_header   X-Real-IP         $remote_addr;
-        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
-        proxy_set_header   X-Forwarded-Proto $scheme;
-        proxy_redirect     off;
-        proxy_read_timeout 120s;
-    }
-}
-EOF3
-
-ln -sf /etc/nginx/sites-available/radius-manager /etc/nginx/sites-enabled/radius-manager
-rm -f /etc/nginx/sites-enabled/default
-nginx -t || { echo "❌ nginx config failed"; exit 1; }
-systemctl enable nginx >/dev/null 2>&1 || true
-systemctl restart nginx || { echo "❌ nginx failed — check: journalctl -u nginx -n 50"; }
-sleep 1
-systemctl is-active nginx && echo "   ✔ nginx active" || echo "   ⚠ nginx NOT active"
-
-echo "[10/10] Restarting FreeRADIUS..."
-systemctl enable freeradius >/dev/null 2>&1 || true
-systemctl restart freeradius && echo "   ✔ freeradius restarted" || echo "   ⚠ freeradius failed — check: journalctl -u freeradius -n 50"
-
-IP_ADDR="$(hostname -I | awk '{print $1}')"
-
-echo
-echo "=================================================="
-echo " ✅ DEPLOYMENT COMPLETE"
-echo "=================================================="
-echo " 📄 Credentials: $CRED_FILE"
-echo "   (credentials not printed to stdout for safety)"
-echo
-echo " 🌐 Nginx (HTTPS)       : https://${IP_ADDR}/        (port 443)"
-echo " 🚀 FastAPI app         : http://${IP_ADDR}:8000/    (uvicorn)"
-echo " 🔧 Django admin        : http://${IP_ADDR}:8000/admin/"
-echo
-echo " Timezone:"
-echo "   system    : $(timedatectl show --property=Timezone --value) / NTP: $(timedatectl show --property=NTP --value)"
-echo "   mysql     : $(mysql -u root -p"${MYSQL_ROOT_PASS}" -N -e 'SELECT @@global.time_zone;' 2>/dev/null || echo unknown)"
-echo "   django    : Asia/Dhaka (USE_TZ=True)"
-echo
-echo " Service status:"
-systemctl is-active uvicorn  && echo "   uvicorn   : active" || echo "   uvicorn   : NOT ACTIVE"
-systemctl is-active nginx      && echo "   nginx     : active" || echo "   nginx     : NOT ACTIVE"
-systemctl is-active freeradius&& echo "   freeradius: active" || echo "   freeradius: NOT ACTIVE"
-crontab -l 2>/dev/null | grep -q 'close_stale_sessions' && echo "   stale-cron: installed (every 15 min)" || echo "   stale-cron: NOT INSTALLED"
-echo
-echo " Options:"
-echo "   RESET_DJANGO_TABLES=1 bash ./deploy.sh   (clean rebuild of Django/app tables; destructive)"
-echo " ─────────────────────────────────────────────────"
-echo " Manual step required on every Mikrotik router:"
-echo "   /system ntp client set enabled=yes servers=pool.ntp.org,time.cloudflare.com"
-echo "   /system clock set time-zone-name=Asia/Dhaka"
-echo " ─────────────────────────────────────────────────"
-echo "=================================================="
+systemctl is-active --quiet radius-manager.service || die "FastAPI failed; check journalctl -u radius-manager."
+systemctl is-active --quiet freeradius || die "FreeRADIUS failed; check journalctl -u freeradius."
+systemctl is-active --quiet nginx || die "nginx failed; check journalctl -u nginx."
+curl -kfsS https://127.0.0.1/healthz >/dev/null || die "Health check failed."
+log "Install complete. Credentials are in /root/deployment_credentials.txt (not printed)."
+log "Portal: https://<server-ip>/admin/; RADIUS UDP: 1812 auth and 1813 accounting."
+log "Firewall is not changed automatically; open only required ports."

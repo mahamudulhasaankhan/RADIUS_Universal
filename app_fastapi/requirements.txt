@@ -6,6 +6,7 @@ pydantic-settings>=2.4
 psycopg[binary]>=3.2
 pycryptodome>=3.20
 sqladmin>=0.19
+itsdangerous>=2.2
 asyncpg>=0.29
 aiosqlite>=0.20
 alembic>=1.13

@@ -19,6 +19,19 @@ Project-er important decisions, karon, ebong impact ei file-e record thakbe.
 
 ## Decisions
 
+### 2026-12-01 - FastAPI-only management runtime
+- Status: Accepted
+- Context:
+  - Django/Gunicorn was replaced after the user requested a full move to FastAPI; PostgreSQL is now the shared data store with FreeRADIUS.
+- Decision:
+  - FastAPI + SQLAdmin + Uvicorn is the sole supported management runtime. Django source and runtime dependencies are removed from the repository/deployment.
+  - Existing Django-era PostgreSQL tables are retained for data preservation, but are no longer read by the application.
+  - FreeRADIUS-owned SQL schema stays under package/config control; Alembic manages only application tables and the `nas.device_group` extension.
+- Why:
+  - One application/runtime path reduces maintenance and deployment complexity while keeping FreeRADIUS as the RADIUS engine.
+- Consequences:
+  - Admin/API endpoints must remain authenticated; migration parity must be verified before removing any retained data.
+
 ### 2026-12-01 - Use `docs/` as structured project memory
 - Status: Accepted
 - Context:

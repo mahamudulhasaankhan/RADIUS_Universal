@@ -10,12 +10,11 @@ set -euo pipefail
 [[ "${EUID}" -eq 0 ]] || { echo "must run as root"; exit 1; }
 
 SSH_PORT="${SSH_PORT:-22}"
-PORTAL_PORT="${PORTAL_PORT:-8000}"
-LAN_CIDRS=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16)
+RADIUS_CIDRS="${RADIUS_CIDRS:-}"
 
 if [[ "${1:-}" != "--yes" ]]; then
   echo "This will enable UFW (default deny incoming) and fail2ban."
-  echo "SSH port: $SSH_PORT | portal port: $PORTAL_PORT (LAN only)"
+  echo "SSH port: $SSH_PORT | HTTPS portal: 443/tcp | RADIUS allowed CIDRs: ${RADIUS_CIDRS:-none (RADIUS will be blocked)}"
   read -r -p "Continue? [y/N] " reply
   [[ "${reply,,}" == "y" ]] || { echo "aborted"; exit 1; }
 fi
@@ -25,15 +24,18 @@ apt-get install -y ufw fail2ban
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow "${SSH_PORT}/tcp" comment 'ssh'
-ufw allow 80/tcp comment 'http landing'
+ufw allow 80/tcp comment 'http redirect'
 ufw allow 443/tcp comment 'https portal'
-
-# Keep :8000 LAN-only only while TLS is NOT enabled (gunicorn binds 127.0.0.1
-# when deploy/tls-selfsigned.sh has run, so the rule would be useless anyway).
-if [[ ! -f /etc/apache2/sites-enabled/radius-ssl.conf ]]; then
-  for cidr in "${LAN_CIDRS[@]}"; do
-    ufw allow from "$cidr" to any port "$PORTAL_PORT" proto tcp comment 'radius portal (LAN)'
+if [[ -n "$RADIUS_CIDRS" ]]; then
+  IFS=',' read -r -a CIDRS <<< "$RADIUS_CIDRS"
+  for cidr in "${CIDRS[@]}"; do
+    cidr="${cidr//[[:space:]]/}"
+    [[ -n "$cidr" ]] || continue
+    ufw allow from "$cidr" to any port 1812 proto udp comment 'RADIUS authentication'
+    ufw allow from "$cidr" to any port 1813 proto udp comment 'RADIUS accounting'
   done
+else
+  echo "WARNING: RADIUS UDP ports remain blocked; set RADIUS_CIDRS to the trusted NAS source ranges and rerun."
 fi
 
 ufw --force enable

@@ -4,8 +4,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Nas
 from app.schemas import NasRead
+from app.security import require_admin
 
-router = APIRouter(prefix="/nas", tags=["nas"])
+router = APIRouter(prefix="/nas", tags=["nas"], dependencies=[Depends(require_admin)])
 
 
 @router.get("", response_model=list[NasRead])

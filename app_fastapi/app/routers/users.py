@@ -6,8 +6,9 @@ from app.database import get_db
 from app.models import RadUser
 from app.schemas import RadUserCreate, RadUserRead
 from app.utils import generate_nt_hash
+from app.security import require_admin
 
-router = APIRouter(prefix="/users", tags=["users"])
+router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_admin)])
 
 
 class SetPasswordPayload(BaseModel):

@@ -3,6 +3,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse
 from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
+from wtforms import PasswordField
 
 from app.database import async_engine
 from app.models import (
@@ -18,7 +19,9 @@ class AdminAuth(AuthenticationBackend):
         form = await request.form()
         username = form.get("username")
         password = form.get("password")
-        if username == os.getenv("ADMIN_USER", "admin") and password == os.getenv("ADMIN_PASS", "admin"):
+        expected_user = os.getenv("ADMIN_USER")
+        expected_pass = os.getenv("ADMIN_PASS")
+        if expected_user and expected_pass and username == expected_user and password == expected_pass:
             request.session["admin"] = username
             return True
         return False
@@ -32,16 +35,31 @@ class AdminAuth(AuthenticationBackend):
 
 
 def setup_admin(app):
-    admin = Admin(app, async_engine, authentication_backend=AdminAuth(secret_key=os.getenv("ADMIN_SECRET", "change-me-secret")))
+    secret_key = os.getenv("ADMIN_SECRET")
+    if not secret_key:
+        raise RuntimeError("ADMIN_SECRET must be set")
+    admin = Admin(app, async_engine, authentication_backend=AdminAuth(secret_key=secret_key))
     # Register views
     class RadUserAdmin(ModelView, model=RadUser):
         column_list = ["id", "username", "full_name", "email", "is_active", "department", "creation_date"]
-        form_excluded_columns = ["password"]
+        column_details_list = ["id", "username", "full_name", "email", "phone_number", "employee_id", "department", "is_active", "creation_date"]
+        form_create_rules = [
+            "username", "password", "is_active", "full_name", "email",
+            "phone_number", "employee_id", "department",
+        ]
+        form_edit_rules = [
+            "username", "is_active", "full_name", "email",
+            "phone_number", "employee_id", "department", "creation_date",
+        ]
+        form_overrides = {"password": PasswordField}
+        form_args = {"password": {"render_kw": {"autocomplete": "new-password"}}}
 
         async def on_model_change(self, data, model, is_created, request):
-            if "password" in data and data["password"]:
-                # if a raw password is supplied via a custom field, hash it
-                pass
+            raw_password = data.get("password")
+            if is_created and not raw_password:
+                raise ValueError("Password is required for a new RADIUS user")
+            if raw_password:
+                model.password = generate_nt_hash(raw_password)
 
     class SiteSettingsAdmin(ModelView, model=SiteSettings):
         pass
@@ -59,7 +77,10 @@ def setup_admin(app):
         pass
 
     class NasAdmin(ModelView, model=Nas):
-        column_list = ["id", "nasname", "shortname", "type", "secret", "device_group", "description"]
+        column_list = ["id", "nasname", "shortname", "type", "device_group", "description"]
+        column_details_list = ["id", "nasname", "shortname", "type", "ports", "server", "community", "description", "device_group"]
+        form_overrides = {"secret": PasswordField}
+        form_args = {"secret": {"render_kw": {"autocomplete": "new-password"}}}
 
     class NasPermissionAdmin(ModelView, model=NasPermission):
         pass
@@ -83,6 +104,8 @@ def setup_admin(app):
         can_create = False
         can_edit = False
         can_delete = False
+        column_list = ["id", "username", "reply", "authdate"]
+        column_details_list = ["id", "username", "reply", "authdate"]
 
     for v in [RadUserAdmin, SiteSettingsAdmin, RadGroupCheckAdmin, RadGroupReplyAdmin,
               RadUserGroupAdmin, DeviceGroupAdmin, NasAdmin, NasPermissionAdmin,
