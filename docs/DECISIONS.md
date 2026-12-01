@@ -62,3 +62,48 @@ Project-er important decisions, karon, ebong impact ei file-e record thakbe.
   - Practical baseline + documentation beshi portable.
 - Consequences:
   - User-er local client onujayi config adapt/enable korte hote pare.
+
+### 2026-12-01 - Env-driven Django config (no secrets in repo)
+- Status: Accepted
+- Context:
+  - Public repo-te `SECRET_KEY`, MySQL app password, fixed root password commit hoyeche.
+- Decision:
+  - `settings.py` shudhu `os.environ` pore; real value `.env` (640, root:www-data)-e thake, `deploy.sh` seta generate kore.
+- Why:
+  - Code/commit-e secret thakle rotation possible na, leak permanent hoy.
+- Consequences:
+  - Purono deployed value rotate korte hobe (`deploy/rotate-secrets.sh`); `.env` chara local run SQLite fallback-e cholbe.
+
+### 2026-12-01 - FreeRADIUS clients read from SQL (`read_clients = yes`)
+- Status: Accepted
+- Context:
+  - Django `Nas` model chilo, kintu FreeRADIUS `sql` module-e `read_clients = no` — NAS management effectively non-functional.
+- Decision:
+  - `read_clients = yes`; `nas` table source of truth.
+- Why:
+  - Ekta hi UI theke NAS + secret manage kora jay.
+- Consequences:
+  - NAS add/edit er por `systemctl restart freeradius` dorkar; bhul secret hole auth fail korbe.
+
+### 2026-12-01 - FreeRADIUS version dir auto-detect, relative symlinks
+- Status: Accepted
+- Context:
+  - Live host-e FreeRADIUS 3.2.8, kintu deploy.sh hardcoded `/etc/freeradius/3.0`; repo-e absolute symlink chilo.
+- Decision:
+  - `FR_CONF_DIR` detect (`/etc/freeradius/[0-9]*` latest), symlink relative.
+- Why:
+  - 3.0 EOL; distro upgrade-e installer bhenge jeto.
+- Consequences:
+  - Deploy script-e version-specific assumption nei.
+
+### 2026-12-01 - TLS/firewall deploy script-e na, runbook-e
+- Status: Proposed
+- Context:
+  - Server LAN-only (10.10.10.x), domain/TLS decision user-er kache.
+- Decision:
+  - `deploy/harden.sh` (UFW+fail2ban) ebong `docs/SECURITY.md` runbook deya hobe; TLS setup deploy flow-er baire.
+- Why:
+  - Bhul firewall/TLS change-e SSH lockout ba portal downtime risk.
+- Consequences:
+  - User ke explicit `sudo bash deploy/harden.sh --yes` chalate hobe.
+

@@ -9,10 +9,11 @@ Ei file-e project-er coding/structure/workflow patterns document kora hobe, jate
 ├── AGENTS.md
 ├── README.md
 ├── deploy.sh
-├── app/                  # Django source
-├── deploy/               # service/reference files
-├── docs/                 # structured memory: changelog, decisions, patterns, MCP setup
-├── freeradius/           # FreeRADIUS config overlay
+├── .github/workflows/ci.yml   # CI: Django check + tests
+├── app/                  # Django source (+ .env.example)
+├── deploy/               # service files + backup/rotate/harden scripts
+├── docs/                 # memory: changelog, decisions, patterns, security, roadmap, MCP setup
+├── freeradius/           # FreeRADIUS config overlay (version-agnostic)
 ├── web/                  # Apache landing page
 └── .agents/
     └── skills/
@@ -31,9 +32,19 @@ Ei file-e project-er coding/structure/workflow patterns document kora hobe, jate
 - **Change history**: `docs/CHANGELOG.md`
 - **Decisions/ADR**: `docs/DECISIONS.md`
 - **Patterns/standards**: `docs/PATTERNS.md`
+- **Security/rotation/TLS**: `docs/SECURITY.md`
+- **Backlog/roadmap**: `docs/ROADMAP.md`
 - **MCP setup guidance**: `docs/MCP_SETUP.md`
 
 Rule: Plan/change log/docs memory update kora jabe kono permission chara, kintu project code/structure change/delete er jonno explicit approval lagbe.
+
+## 3.1) Configuration Pattern
+
+- Secrets/code-e hardcode **nishiddho**; sob runtime config `os.environ` diye.
+- `deploy.sh` `/opt/radius_manager/.env` (mode 640, `root:www-data`) generate kore.
+- Local dev/test: `.env` chara SQLite fallback (`DJANGO_DB_NAME` na thakle).
+- Supported keys: `app/.env.example`.
+- Never commit `.env`; `.gitignore` already covers it.
 
 ## 4) Deploy Pattern
 

@@ -21,6 +21,7 @@ import radius_auth.views as views
 
 urlpatterns = [
     path('', RedirectView.as_view(url='/admin/', permanent=False)),
+    path('healthz/', views.healthz, name='healthz'),
     path('admin/', admin.site.urls),
 
     # Catch-all — any unmatched URL redirects to admin

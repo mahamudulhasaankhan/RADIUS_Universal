@@ -1,4 +1,5 @@
 from django.db import models
+from django.db import DatabaseError, transaction
 from Crypto.Hash import MD4
 
 class RadUser(models.Model):
@@ -34,7 +35,30 @@ class RadUser(models.Model):
         md4.update(raw_password.encode('utf-16le'))
         self.password = md4.hexdigest().upper()
         self.save()
-    
+
+    def save(self, *args, **kwargs):
+        """Keep username-keyed child tables in sync when a user is renamed."""
+        old_username = None
+        if self.pk:
+            old_username = (
+                RadUser.objects.filter(pk=self.pk)
+                .values_list('username', flat=True)
+                .first()
+            )
+        super().save(*args, **kwargs)
+        if old_username and old_username != self.username:
+            NasPermission.objects.filter(username=old_username).update(username=self.username)
+            CallingStationId.objects.filter(username=old_username).update(username=self.username)
+            try:
+                with transaction.atomic():
+                    RadUserGroup.objects.filter(username=old_username).update(
+                        username=self.username
+                    )
+            except DatabaseError:
+                # radusergroup is an external (unmanaged) FreeRADIUS table and
+                # may be absent in local/test databases.
+                pass
+
     def delete(self, *args, **kwargs):
         RadUserGroup.objects.filter(username=self.username).delete()
         NasPermission.objects.filter(username=self.username).delete()

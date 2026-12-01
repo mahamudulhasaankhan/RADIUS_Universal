@@ -1,6 +1,7 @@
-Django
+Django==6.1.3
 pycryptodome
 mysqlclient
 gevent
 gunicorn
 django-jazzmin
+whitenoise

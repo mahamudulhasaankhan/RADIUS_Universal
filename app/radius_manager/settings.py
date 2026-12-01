@@ -1,12 +1,32 @@
 """
 Django settings for radius_manager project.
+
+Configuration is environment-driven. Secrets must never be committed:
+supported variables are documented in `.env.example` and written by
+`deploy.sh` to `<project>/.env` at install time.
 """
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-SECRET_KEY = 'django-insecure-ChangeThisInProduction'
-DEBUG = True
-ALLOWED_HOSTS = ['*']
+
+
+def _env_bool(name, default=False):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def _env_list(name, default=''):
+    raw = os.environ.get(name, default)
+    return [item.strip() for item in raw.split(',') if item.strip()]
+
+
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'insecure-dev-key-change-me')
+DEBUG = _env_bool('DJANGO_DEBUG', False)
+ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
+CSRF_TRUSTED_ORIGINS = _env_list('DJANGO_CSRF_TRUSTED_ORIGINS', '')
 
 INSTALLED_APPS = [
     'jazzmin',
@@ -29,6 +49,13 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+try:  # whitenoise is installed by deploy.sh; keep local dev optional
+    import whitenoise  # noqa: F401
+    _HAS_WHITENOISE = True
+    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
+except ImportError:  # pragma: no cover - depends on local env
+    _HAS_WHITENOISE = False
+
 ROOT_URLCONF = 'radius_manager.urls'
 
 TEMPLATES = [
@@ -49,7 +76,33 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'radius_manager.wsgi.application'
 
-# Database - MySQL connection
+# ── Database ─────────────────────────────────────────────────────────
+# MySQL in production (deploy.sh sets DJANGO_DB_*); SQLite fallback keeps
+# `manage.py check` / tests usable without a database server.
+_DB_ENGINE = os.environ.get(
+    'DJANGO_DB_ENGINE',
+    'django.db.backends.mysql' if os.environ.get('DJANGO_DB_NAME') else 'django.db.backends.sqlite3',
+)
+
+if _DB_ENGINE == 'django.db.backends.sqlite3':
+    DATABASES = {
+        'default': {
+            'ENGINE': _DB_ENGINE,
+            'NAME': os.environ.get('DJANGO_DB_NAME', str(BASE_DIR / 'db.sqlite3')),
+        }
+    }
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': _DB_ENGINE,
+            'NAME': os.environ.get('DJANGO_DB_NAME', 'radius'),
+            'USER': os.environ.get('DJANGO_DB_USER', 'radius'),
+            'PASSWORD': os.environ.get('DJANGO_DB_PASSWORD', ''),
+            'HOST': os.environ.get('DJANGO_DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DJANGO_DB_PORT', '3306'),
+            'OPTIONS': {'charset': 'utf8mb4'},
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -59,32 +112,31 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = 'en-us'
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'Asia/Dhaka')
 USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = '/static/'
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
-# ===== injected by deploy.sh =====
-SECRET_KEY = 'REDACTED'
-TIME_ZONE = 'Asia/Dhaka'
-USE_TZ = True
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': 'radius',
-        'USER': 'radius',
-        'PASSWORD': 'REDACTED',
-        'HOST': 'localhost',
-        'PORT': '3306',
-        'OPTIONS': {'charset': 'utf8mb4'},
-    }
-}
-ALLOWED_HOSTS = ['*']
-STATIC_ROOT = '/opt/radius_manager/staticfiles'
-MIDDLEWARE = ['whitenoise.middleware.WhiteNoiseMiddleware'] + MIDDLEWARE
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+STATIC_ROOT = os.environ.get('DJANGO_STATIC_ROOT', str(BASE_DIR / 'staticfiles'))
 
+if _HAS_WHITENOISE:
+    STORAGES = {
+        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+        'staticfiles': {
+            'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+        },
+    }
+
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# ── TLS / reverse-proxy awareness (enable when served over HTTPS) ────
+if _env_bool('DJANGO_BEHIND_TLS_PROXY', False):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
 
 JAZZMIN_SETTINGS = {
     "site_title": "RADIUS Manager",
@@ -138,20 +190,6 @@ JAZZMIN_SETTINGS = {
     "changeform_format": "horizontal_tabs",
     "use_google_fonts_cdn": False,
 }
-
-#JAZZMIN_UI_TWEAKS = {
-#    "theme": "cosmo",
-#    "navbar": "navbar-dark",
-#    "navbar_theme": "navbar-primary",
-#    "sidebar": "sidebar-dark-primary",
-#    "sidebar_nav_compact_style": True,
-#    "sidebar_nav_child_indent": True,
-#    "sidebar_nav_flat_style": True,
-#    "navbar_fixed": True,
-#    "sidebar_fixed": True,
-#    "actions_sticky_top": True,
-#}
-
 
 JAZZMIN_UI_TWEAKS = {
     "theme": "cosmo",

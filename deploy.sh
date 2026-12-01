@@ -1,7 +1,8 @@
 #!/bin/bash
 # No venv activation. Absolute paths to venv binaries.
 # Bundle layout: app/, freeradius/, web/, deploy.sh (no tar extraction required).
-# MySQL root password FIXED at REDACTED.
+# MySQL root password: reuses /root/deployment_credentials.txt, else MYSQL_ROOT_PASS
+# env var, else a random 24-char password (never hardcoded in this file).
 # Generated DB/Django passwords are 8 chars.
 # Apache on :80 always serves index.html for any URL path.
 # Self-locating: runs from bundle directory (or /root fallback). Uses plain source folders; legacy tar files also supported.
@@ -36,16 +37,11 @@ LEGACY_FREERADIUS_TAR="$DEPLOY_DIR/freeradius-config.tar"
 LEGACY_INDEX_HTML="$DEPLOY_DIR/index.html"
 LEGACY_REQUIREMENTS="$DEPLOY_DIR/requirements.txt"
 
-# FreeRADIUS's own schema — provided by the freeradius-mysql package
-FREERADIUS_SCHEMA="/etc/freeradius/3.0/mods-config/sql/main/mysql/schema.sql"
-
 echo "   using files from: $DEPLOY_DIR"
 
 DB_NAME="radius"
 DB_USER="radius"
 CRED_FILE="/root/deployment_credentials.txt"
-
-MYSQL_ROOT_PASS="REDACTED"
 
 gen_pass() { local len="${1:-8}"; tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$len"; }
 
@@ -74,9 +70,21 @@ echo "[2/10] Generating/loading credentials..."
 DJ_USER="admin"
 DJ_EMAIL="admin@localhost"
 if [[ -f "$CRED_FILE" ]]; then
+  EXISTING_ROOT_PASS="$(awk -F': *' '/^\[MySQL root\]/{f=1; next} /^\[/{f=0} f && /^password/{print $2; exit}' "$CRED_FILE")"
   EXISTING_DB_PASS="$(awk -F': *' '/^db pass/{print $2; exit}' "$CRED_FILE")"
   EXISTING_DJ_PASS="$(awk -F': *' '/^password/{p=$2} END{print p}' "$CRED_FILE")"
   EXISTING_DJ_SECRET="$(awk '/^\[Django SECRET_KEY\]/{getline; print; exit}' "$CRED_FILE")"
+fi
+
+# MySQL root password: env override > existing credentials > random
+if [[ -n "${MYSQL_ROOT_PASS:-}" ]]; then
+  echo "   ✔ using MYSQL_ROOT_PASS from environment"
+elif [[ -n "${EXISTING_ROOT_PASS:-}" ]]; then
+  MYSQL_ROOT_PASS="$EXISTING_ROOT_PASS"
+  echo "   ✔ reusing existing MySQL root password from $CRED_FILE"
+else
+  MYSQL_ROOT_PASS="$(gen_pass 24)"
+  echo "   ✔ generated new MySQL root password (saved in $CRED_FILE)"
 fi
 
 if [[ -n "${EXISTING_DB_PASS:-}" && -n "${EXISTING_DJ_PASS:-}" && -n "${EXISTING_DJ_SECRET:-}" ]]; then
@@ -132,6 +140,12 @@ apt-get update -y || { echo "❌ apt-get update failed"; exit 1; }
 apt-get install -y python3 python3-dev python3-venv python3-pip mysql-server libmysqlclient-dev default-libmysqlclient-dev build-essential pkg-config freeradius freeradius-mysql freeradius-utils apache2 curl tar \
   || { echo "❌ apt-get install failed"; exit 1; }
 echo "   ✔ packages installed"
+
+# Detect the installed FreeRADIUS config directory (3.0, 3.2, ...)
+FR_CONF_DIR="$(ls -d /etc/freeradius/[0-9]* 2>/dev/null | sort -V | tail -n1)"
+[[ -n "$FR_CONF_DIR" ]] || FR_CONF_DIR="/etc/freeradius/3.0"
+FREERADIUS_SCHEMA="$FR_CONF_DIR/mods-config/sql/main/mysql/schema.sql"
+echo "   ✔ FreeRADIUS config dir: $FR_CONF_DIR"
 
 if [[ ! -f "$FREERADIUS_SCHEMA" ]]; then
   echo "❌ FreeRADIUS default schema not found at $FREERADIUS_SCHEMA"
@@ -276,22 +290,27 @@ fi
 
 echo "[5/10] Installing FreeRADIUS config..."
 if [[ -d "$FREERADIUS_SRC" ]]; then
-  mkdir -p /etc/freeradius/3.0
-  cp -a "$FREERADIUS_SRC/." /etc/freeradius/3.0/ || { echo "❌ freeradius config copy failed"; exit 1; }
+  mkdir -p "$FR_CONF_DIR"
+  cp -a "$FREERADIUS_SRC/." "$FR_CONF_DIR/" || { echo "❌ freeradius config copy failed"; exit 1; }
 elif [[ -f "$LEGACY_FREERADIUS_TAR" ]]; then
   tar -xf "$LEGACY_FREERADIUS_TAR" -C / || { echo "❌ freeradius tar extract failed"; exit 1; }
 else
   echo "❌ No FreeRADIUS config source found"; exit 1
 fi
-chown -R freerad:freerad /etc/freeradius/3.0 2>/dev/null || true
-SQLCONF="/etc/freeradius/3.0/mods-available/sql"
+chown -R freerad:freerad "$FR_CONF_DIR" 2>/dev/null || true
+SQLCONF="$FR_CONF_DIR/mods-available/sql"
 if [[ -f "$SQLCONF" ]]; then
   sed -i "s/^\(\s*\)server\s*=.*/\1server = \"localhost\"/"      "$SQLCONF" || true
   sed -i "s/^\(\s*\)port\s*=.*/\1port = 3306/"                  "$SQLCONF" || true
   sed -i "s/^\(\s*\)login\s*=.*/\1login = \"${DB_USER}\"/"       "$SQLCONF" || true
   sed -i "s/^\(\s*\)password\s*=.*/\1password = \"${DB_PASS}\"/" "$SQLCONF" || true
   sed -i "s/^\(\s*\)radius_db\s*=.*/\1radius_db = \"${DB_NAME}\"/" "$SQLCONF" || true
-  echo "   ✔ sql module patched"
+  sed -i "s/^\(\s*\)#\?\s*read_clients\s*=.*/\1read_clients = yes/" "$SQLCONF" || true
+  if grep -q "^\s*read_clients\s*=\s*yes" "$SQLCONF"; then
+    echo "   ✔ sql module patched (read_clients = yes — NAS managed from Django)"
+  else
+    echo "   ⚠ read_clients could not be enabled — set it manually in $SQLCONF"
+  fi
 else
   echo "   ⚠ $SQLCONF not found (skipping patch)"
 fi
@@ -497,8 +516,9 @@ cd "$PROJECT_ROOT" || { echo "❌ cannot cd to project root"; exit 1; }
 
 echo "   Creating virtualenv (NOT activated — absolute paths used)..."
 if [[ -d "$PROJECT_ROOT/venv" ]]; then rm -rf "$PROJECT_ROOT/venv"; fi
-chown -R root:root "$PROJECT_ROOT"
-chmod u+rwx "$PROJECT_ROOT"
+chown -R root:www-data "$PROJECT_ROOT"
+chmod -R g+rX,o-rwx "$PROJECT_ROOT"
+chmod 750 "$PROJECT_ROOT"
 
 python3 -m venv --copies "$PROJECT_ROOT/venv" || { echo "❌ venv creation failed"; exit 1; }
 
@@ -515,53 +535,57 @@ fi
 "$VPY" -m pip install --upgrade pip || { echo "❌ pip upgrade failed"; exit 1; }
 "$VPIP" install -r "$REQUIREMENTS" || { echo "❌ pip install requirements failed"; exit 1; }
 "$VPIP" install packaging whitenoise || { echo "❌ pip install packaging/whitenoise failed"; exit 1; }
+chown -R root:www-data "$PROJECT_ROOT/venv"
+chmod -R g+rX,o-rwx "$PROJECT_ROOT/venv"
 echo "   ✔ dependencies installed"
 
-echo "[7/10] Patching settings.py..."
-SETTINGS_FILE="$(find . -maxdepth 3 -name settings.py | head -n1)"
+echo "[7/10] Writing environment configuration..."
+SETTINGS_FILE="$(find "$PROJECT_ROOT" -maxdepth 3 -name settings.py | head -n1)"
 [[ -n "$SETTINGS_FILE" ]] || { echo "❌ settings.py not found"; exit 1; }
-echo "   patching: $SETTINGS_FILE"
+echo "   settings: $SETTINGS_FILE"
 
-sed -i '/^# ===== injected by deploy.sh =====$/,/^STATICFILES_STORAGE = '\''whitenoise.storage.CompressedManifestStaticFilesStorage'\''$/d' "$SETTINGS_FILE"
-sed -i '/^DATABASES = {/,/^}/d' "$SETTINGS_FILE"
-sed -i '/^SECRET_KEY = /d' "$SETTINGS_FILE"
-sed -i '/^DEBUG = /d' "$SETTINGS_FILE"
-sed -i '/^ALLOWED_HOSTS = /d' "$SETTINGS_FILE"
-sed -i '/^STATIC_ROOT = /d' "$SETTINGS_FILE"
-sed -i '/^TIME_ZONE = /d' "$SETTINGS_FILE"
-sed -i '/^USE_TZ = /d' "$SETTINGS_FILE"
-sed -i "/^MIDDLEWARE = \['whitenoise.middleware.WhiteNoiseMiddleware'\] + MIDDLEWARE$/d" "$SETTINGS_FILE"
-sed -i "/^STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'$/d" "$SETTINGS_FILE"
+ENV_FILE="$PROJECT_ROOT/.env"
+HOST_IP="$(hostname -I | awk '{print $1}')"
+HOST_NAME="$(hostname)"
 
-cat >> "$SETTINGS_FILE" <<EOF
+umask 077
+cat >"$ENV_FILE" <<EOF_ENV
+# Generated by deploy.sh — DO NOT COMMIT.
+# All values are read by radius_manager/settings.py via os.environ.
+# Re-running deploy.sh reuses /root/deployment_credentials.txt values.
+DJANGO_SECRET_KEY=${DJ_SECRET_KEY}
+DJANGO_DEBUG=0
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,${HOST_IP},${HOST_NAME}
+DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000,http://${HOST_IP}:8000
+DJANGO_DB_ENGINE=django.db.backends.mysql
+DJANGO_DB_NAME=${DB_NAME}
+DJANGO_DB_USER=${DB_USER}
+DJANGO_DB_PASSWORD=${DB_PASS}
+DJANGO_DB_HOST=localhost
+DJANGO_DB_PORT=3306
+DJANGO_TIME_ZONE=Asia/Dhaka
+DJANGO_STATIC_ROOT=${PROJECT_ROOT}/staticfiles
+DJANGO_BEHIND_TLS_PROXY=0
+EOF_ENV
+chmod 640 "$ENV_FILE"
+chown root:www-data "$ENV_FILE" 2>/dev/null || true
+umask 022
+echo "   ✔ $ENV_FILE written (mode 640)"
 
-# ===== injected by deploy.sh =====
-SECRET_KEY = '${DJ_SECRET_KEY}'
-DEBUG = False
-TIME_ZONE = 'Asia/Dhaka'
-USE_TZ = True
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': '${DB_NAME}',
-        'USER': '${DB_USER}',
-        'PASSWORD': '${DB_PASS}',
-        'HOST': 'localhost',
-        'PORT': '3306',
-        'OPTIONS': {'charset': 'utf8mb4'},
-    }
-}
-ALLOWED_HOSTS = ['*']
-STATIC_ROOT = '${PROJECT_ROOT}/staticfiles'
-MIDDLEWARE = ['whitenoise.middleware.WhiteNoiseMiddleware'] + MIDDLEWARE
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
-CSRF_TRUSTED_ORIGINS = ['http://localhost:8000', 'http://127.0.0.1:8000']
-EOF
-echo "   ✔ settings patched"
+# Export for the management commands below
+set -a
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+set +a
+echo "   ✔ settings patched (env-driven, no secrets in code)"
 
 echo "   Running migrations..."
 "$VPY" manage.py migrate --noinput || { echo "❌ migrate failed"; exit 1; }
 "$VPY" manage.py collectstatic --noinput || echo "   ⚠ collectstatic had issues (continuing)"
+if [[ -d "$PROJECT_ROOT/staticfiles" ]]; then
+  chown -R root:www-data "$PROJECT_ROOT/staticfiles"
+  chmod -R g+rX,o-rwx "$PROJECT_ROOT/staticfiles"
+fi
 echo "   ✔ migrations done"
 
 echo "   Creating Django superuser..."
@@ -588,12 +612,21 @@ fi
 
 echo "   Setting up stale-session cleanup cron..."
 mkdir -p /var/log/radius-manager
-CRON_CMD="*/15 * * * * cd ${PROJECT_ROOT} && ${PROJECT_ROOT}/venv/bin/python manage.py close_stale_sessions --minutes 30 >> /var/log/radius-manager/stale-cleanup.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'close_stale_sessions' || true; echo "$CRON_CMD" ) | crontab -
+CRON_ENV="cd ${PROJECT_ROOT} && set -a && . ./.env && set +a"
+CRON_CMD="*/15 * * * * ${CRON_ENV} && ${PROJECT_ROOT}/venv/bin/python manage.py close_stale_sessions --minutes 30 >> /var/log/radius-manager/stale-cleanup.log 2>&1"
+BACKUP_CMD="30 2 * * * /usr/local/sbin/radius-manager-backup >> /var/log/radius-manager/backup.log 2>&1"
+( crontab -l 2>/dev/null | grep -v 'close_stale_sessions' | grep -v 'radius-manager-backup' || true; echo "$CRON_CMD"; echo "$BACKUP_CMD" ) | crontab -
 if crontab -l 2>/dev/null | grep -q 'close_stale_sessions'; then
   echo "   ✔ stale-session cron installed (every 15 min, threshold 30 min)"
 else
   echo "   ⚠ cron installation failed"
+fi
+
+if [[ -f "$DEPLOY_DIR/deploy/backup.sh" ]]; then
+  install -m 750 -o root -g root "$DEPLOY_DIR/deploy/backup.sh" /usr/local/sbin/radius-manager-backup
+  echo "   ✔ backup script installed (/usr/local/sbin/radius-manager-backup)"
+else
+  echo "   ⚠ deploy/backup.sh missing — backup cron will fail until it is added"
 fi
 
 echo "   Setting up logrotate for cleanup log..."
@@ -610,7 +643,7 @@ cat >/etc/logrotate.d/radius-manager <<'EOFLOG'
 EOFLOG
 echo "   ✔ logrotate config installed"
 
-echo "[8/10] Setting up gunicorn service (Django on 0.0.0.0:8000)..."
+echo "[8/10] Setting up gunicorn service (Django on ${GUNICORN_BIND:-0.0.0.0:8000})..."
 SETTINGS_PKG="$(basename "$(dirname "$SETTINGS_FILE")")"
 WSGI_MODULE="${SETTINGS_PKG}.wsgi"
 echo "   wsgi module: $WSGI_MODULE"
@@ -621,10 +654,11 @@ Description=gunicorn daemon for Django project
 After=network.target
 
 [Service]
-User=root
+User=www-data
 Group=www-data
 WorkingDirectory=${PROJECT_ROOT}
-ExecStart=${PROJECT_ROOT}/venv/bin/gunicorn ${WSGI_MODULE}:application --workers 3 --bind 0.0.0.0:8000 --worker-class=gevent
+EnvironmentFile=${PROJECT_ROOT}/.env
+ExecStart=${PROJECT_ROOT}/venv/bin/gunicorn ${WSGI_MODULE}:application --workers ${GUNICORN_WORKERS:-3} --bind ${GUNICORN_BIND:-0.0.0.0:8000} --worker-class=gevent
 
 [Install]
 WantedBy=multi-user.target

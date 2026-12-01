@@ -101,3 +101,24 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 - Verification:
   - Skill frontmatter valid (`name` = folder name) ebong AGENTS.md reference check kora hoyeche.
 
+### 2026-12-01 - Security hardening + ops baseline
+- Type: Plan/Change
+- Status: Done (code), rotation/TLS/firewall pending user run
+- Summary:
+  - `settings.py` env-driven kora hoyeche; committed `SECRET_KEY`/DB password remove; `.env.example` add.
+  - `deploy.sh`: hardcoded MySQL root pass remove (env > cred file > random), FreeRADIUS config dir auto-detect (3.0/3.2), `read_clients = yes`, `.env` generation (640), gunicorn `www-data` + `EnvironmentFile`, backup cron.
+  - `freeradius/mods-available/sql`: real password placeholder + `read_clients = yes`; `mods-enabled/sql` absolute symlink → relative.
+  - Admin: password field masked (`PasswordInput`), new-user password required; username rename cascade child tables.
+  - `/healthz/` endpoint, smoke tests, pinned Django, CI workflow.
+  - `deploy/backup.sh`, `deploy/rotate-secrets.sh`, `deploy/harden.sh`, `docs/SECURITY.md`, `docs/ROADMAP.md`.
+- Files:
+  - `app/radius_manager/settings.py`, `app/radius_auth/{admin,models,views,tests}.py`, `app/radius_manager/urls.py`
+  - `app/requirements.txt`, `app/.env.example`
+  - `deploy.sh`, `freeradius/mods-available/sql`, `freeradius/mods-enabled/sql`
+  - `deploy/{backup,rotate-secrets,harden}.sh`
+  - `.github/workflows/ci.yml`, `README.md`, `docs/*`
+- Verification:
+  - `bash -n deploy.sh` + deploy scripts pass; leftover secret/absolute-path grep clean.
+  - Django test suite (`manage.py test`) CI-te cholbe; local venv-e run kora hoyeche.
+
+

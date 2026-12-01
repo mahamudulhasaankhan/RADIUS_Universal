@@ -164,7 +164,8 @@ sql {
 	server = "localhost"
 	port = 3306
 	login = "radius"
-	password = "REDACTED"
+	# Placeholder — deploy.sh replaces this with the generated DB password.
+	password = "CHANGE_ME"
 
 	# Connection info for Mongo
 	# Authentication Without SSL
@@ -347,7 +348,9 @@ sql {
 	#  virtual server, each with a different client list, then
 	#  the SQL clients are added only to the first listener.
 	#
-read_clients = no
+# Read RADIUS clients (NAS devices) from the `nas` SQL table.
+# The Django admin manages this table; deploy.sh keeps this enabled.
+read_clients = yes
 
 	# Table to keep radius client info
 	client_table = "nas"

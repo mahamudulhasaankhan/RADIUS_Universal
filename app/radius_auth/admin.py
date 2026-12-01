@@ -34,6 +34,17 @@ def generate_nt_hash(password):
 class RadUserAdminForm(forms.ModelForm):
     """Custom form for RadUser — device access + calling stations only"""
 
+    password = forms.CharField(
+        required=False,
+        label='Password',
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={'autocomplete': 'new-password'},
+        ),
+        help_text='Leave blank to keep the current password unchanged. '
+                  'Stored as an NT hash (never shown again).',
+    )
+
     nas_permissions = forms.MultipleChoiceField(
         required=False,
         label='NAS Device Permissions',
@@ -53,6 +64,15 @@ class RadUserAdminForm(forms.ModelForm):
     class Meta:
         model = RadUser
         fields = '__all__'
+        exclude = ('password',)
+
+    def clean_password(self):
+        raw_password = self.cleaned_data.get('password')
+        if raw_password:
+            return raw_password
+        if not self.instance.pk:
+            raise forms.ValidationError('Password is required when creating a user.')
+        return raw_password
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -102,8 +122,8 @@ class RadUserAdmin(admin.ModelAdmin):
     get_calling_station_ids.short_description = 'Calling Station IDs'
 
     def save_model(self, request, obj, form, change):
-        if 'password' in form.changed_data:
-            raw_password = form.cleaned_data['password']
+        raw_password = form.cleaned_data.get('password')
+        if raw_password:
             obj.password = generate_nt_hash(raw_password)
 
         super().save_model(request, obj, form, change)
