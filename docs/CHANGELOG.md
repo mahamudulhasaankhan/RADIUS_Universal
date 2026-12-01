@@ -18,6 +18,26 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-01 - Live rollout: secrets, TLS, auth verification
+- Type: Change
+- Status: Done
+- Summary:
+  - Live server (`10.10.10.196`) e `deploy/apply-live.sh` chala: backup → `deploy.sh` → `rotate-secrets.sh`.
+  - Self-signed HTTPS enable kora hoyeche (`deploy/tls-selfsigned.sh`): Apache `:443` reverse proxy, gunicorn `127.0.0.1:8000` e bind, `DJANGO_BEHIND_TLS_PROXY=1`.
+  - MySQL app password + Django `SECRET_KEY` rotate; MySQL **root** password o rotate (purono fixed value bondho).
+  - `/healthz` catch-all redirect fix — `path('healthz')` + `path('healthz/')` duitai kaj kore.
+  - FreeRADIUS auth end-to-end verify: PAP/MSCHAP `Access-Accept`, wrong password + `is_active=0` reject.
+  - Firewall (`harden.sh`) user request onujayi akhon enable kora hoyni.
+- Files:
+  - `app/radius_manager/urls.py`
+  - `README.md`
+  - `docs/CHANGELOG.md`
+- Verification:
+  - `curl -k https://127.0.0.1/healthz` -> `{"status":"ok"}`; `https://10.10.10.196/admin/` -> 200.
+  - `ss -tlnp`: `:443` open, `:8000` loopback-only, `:22`/`:80` open.
+  - `radtest` PAP/MSCHAP accept, wrong/disabled reject; temporary test rows cleanup-er por `radusers=0 nas=0 naspermission=0`.
+  - Tests 7/7 pass, `manage.py check` clean.
+
 ### 2026-12-01 - Fix MCP servers failing with NotFound (npx/uvx)
 - Type: Change
 - Status: Done

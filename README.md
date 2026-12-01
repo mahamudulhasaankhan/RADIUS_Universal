@@ -46,7 +46,21 @@ sudo bash ./deploy.sh
 - Credentials: `/root/deployment_credentials.txt`
 - Django Admin: `http://<server-ip>:8000/admin/`
 - App: `http://<server-ip>:8000/`
-- Health probe: `http://<server-ip>:8000/healthz`
+- Health probe: `http://<server-ip>:8000/healthz` (both `/healthz` and `/healthz/`)
+
+## RADIUS provisioning (required before users can log in)
+
+FreeRADIUS enforces two SQL-side checks, so a newly created user is rejected with
+`User not allowed on this NAS` until both are set:
+
+1. `nas` row for the device: `nasname = <NAS IP>`, `secret = <shared secret>`,
+   `device_group = <group>` (with `read_clients = yes` this is also the client list).
+2. `naspermission` row for the user: `username`, `devicegroup = <same group>`,
+   `permission_level` non-empty (e.g. `Mikrotik-Read`).
+
+Add the NAS in Django admin first, then the device permission. After adding or
+editing NAS entries run `sudo systemctl restart freeradius` (clients are loaded
+at startup).
 
 Env override: `sudo MYSQL_ROOT_PASS=<value> bash ./deploy.sh` (nahole cred file
 theke reuse, tarpor random 24-char generate hoy). `GUNICORN_BIND` /
@@ -55,7 +69,7 @@ theke reuse, tarpor random 24-char generate hoy). `GUNICORN_BIND` /
 ## Security
 
 Secret rotation, git-history purge, TLS, firewall steps: `docs/SECURITY.md`
-(live server-e `deploy/rotate-secrets.sh` + `deploy/harden.sh` ache).
+(live server-e `deploy/rotate-secrets.sh` + `deploy/harden.sh` + `deploy/tls-selfsigned.sh` ache).
 
 ## Rerun / Reset
 

@@ -21,7 +21,9 @@ import radius_auth.views as views
 
 urlpatterns = [
     path('', RedirectView.as_view(url='/admin/', permanent=False)),
-    path('healthz/', views.healthz, name='healthz'),
+    # Both forms work: probes usually call /healthz, Django default is /healthz/.
+    path('healthz', views.healthz, name='healthz'),
+    path('healthz/', views.healthz, name='healthz-slash'),
     path('admin/', admin.site.urls),
 
     # Catch-all — any unmatched URL redirects to admin
