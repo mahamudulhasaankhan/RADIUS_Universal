@@ -16,7 +16,8 @@ Ei file-e project-er coding/structure/workflow patterns document kora hobe, jate
 ├── web/                  # Apache landing page
 └── .agents/
     └── skills/
-        └── project-workflow/SKILL.md
+        ├── project-workflow/SKILL.md
+        └── git-auto-commit/SKILL.md
 ```
 
 ## 2) Workflow Pattern (Mandatory)
@@ -45,3 +46,12 @@ Rule: Plan/change log/docs memory update kora jabe kono permission chara, kintu 
 - Secrets/API keys docs/config-e hardcode kora jabe na.
 - Destructive actions (DB reset, delete, overwrite) explicit approval chara na.
 - Existing user changes unexpected hole stop kore user-er instruction nite hobe.
+
+## 6) Git Auto-Commit Pattern
+
+- Skill: `.agents/skills/git-auto-commit/SKILL.md`.
+- Trigger: `project-workflow` Phase 4 verification pass হওয়ার পর, যদি ওই task-এ ফাইল change হয়ে থাকে।
+- Scope: শুধু ওই task-এর ফাইল explicit path দিয়ে stage হবে; `git add -A` / `git add .` নিষিদ্ধ।
+- Flow: commit (Conventional Commits: `type(scope): summary`) → `git push origin <current-branch>`।
+- Unrelated/uncommitted user changes untouched থাকবে; force push/rebase/amend কখনো না।
+

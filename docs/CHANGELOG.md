@@ -50,3 +50,19 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
   - `README.md`
 - Verification:
   - File structure, references, and git status verify kora hobe.
+
+### 2026-12-01 - Add git-auto-commit skill
+- Type: Plan/Change
+- Status: Done
+- Summary:
+  - `.agents/skills/git-auto-commit/SKILL.md` add kora hoyeche: প্রতিটা approved task শেষে শুধু ওই task-এর ফাইল commit করে current branch-এ push kore.
+  - `AGENTS.md`-e rule add kora hoyeche jate workflow-er Phase 4 er por ei skill automatically follow hoy.
+  - Safety: `git add -A` nishiddho, unrelated/uncommitted user changes untouched, force push/rebase/amend nishiddho.
+- Files:
+  - `.agents/skills/git-auto-commit/SKILL.md`
+  - `AGENTS.md`
+  - `docs/PATTERNS.md`
+  - `docs/CHANGELOG.md`
+- Verification:
+  - Skill frontmatter valid (`name` = folder name) ebong AGENTS.md reference check kora hoyeche.
+

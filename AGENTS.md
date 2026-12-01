@@ -14,6 +14,7 @@ Load/follow `project-workflow` and enforce these rules:
 3. **Phase 2 - Planning**: Provide step-by-step action plan and request explicit approval. Do not proceed without "Approved"/explicit permission.
 4. **Phase 3 - Execution**: After approval, execute exactly per approved plan. Stop and re-plan if deviation is needed.
 5. **Phase 4 - Verification**: Self-check output, bugs/security/issues, and provide a short verification checklist.
+6. **Auto Commit & Push**: After Phase 4 passes and files were changed, follow `.agents/skills/git-auto-commit/SKILL.md` to commit only that task's files and push to the current branch.
 
 ## Project Memory (Docs)
 
