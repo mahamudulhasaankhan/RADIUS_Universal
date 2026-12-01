@@ -21,7 +21,7 @@ import radius_auth.views as views
 import radius_auth.firewall_views as firewall_views
 
 urlpatterns = [
-    path('', views.home, name='home'),
+    path('', RedirectView.as_view(url='/admin/', permanent=False)),
     # Both forms work: probes usually call /healthz, Django default is /healthz/.
     path('healthz', views.healthz, name='healthz'),
     path('healthz/', views.healthz, name='healthz-slash'),
