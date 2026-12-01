@@ -129,7 +129,10 @@ if _HAS_WHITENOISE:
     STORAGES = {
         'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
         'staticfiles': {
-            'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+            # Non-manifest storage avoids 500s when a template references a
+            # directory-like path (e.g. jazzmin's vendor/bootswatch) that is
+            # not in the collectstatic manifest.
+            'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage',
         },
     }
 
