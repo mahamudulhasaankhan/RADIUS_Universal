@@ -137,14 +137,14 @@ echo "   ✔ credentials written to $CRED_FILE"
 echo "[3/10] Installing system packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y || { echo "❌ apt-get update failed"; exit 1; }
-apt-get install -y python3 python3-dev python3-venv python3-pip mysql-server libmysqlclient-dev default-libmysqlclient-dev build-essential pkg-config freeradius freeradius-mysql freeradius-utils nginx curl tar \
+apt-get install -y python3 python3-dev python3-venv python3-pip postgresql postgresql-contrib libpq-dev build-essential pkg-config freeradius freeradius-postgresql freeradius-utils nginx curl tar \
   || { echo "❌ apt-get install failed"; exit 1; }
 echo "   ✔ packages installed"
 
 # Detect the installed FreeRADIUS config directory (3.0, 3.2, ...)
 FR_CONF_DIR="$(ls -d /etc/freeradius/[0-9]* 2>/dev/null | sort -V | tail -n1)"
 [[ -n "$FR_CONF_DIR" ]] || FR_CONF_DIR="/etc/freeradius/3.0"
-FREERADIUS_SCHEMA="$FR_CONF_DIR/mods-config/sql/main/mysql/schema.sql"
+FREERADIUS_SCHEMA="$FR_CONF_DIR/mods-config/sql/main/postgresql/schema.sql"
 echo "   ✔ FreeRADIUS config dir: $FR_CONF_DIR"
 
 if [[ ! -f "$FREERADIUS_SCHEMA" ]]; then
@@ -161,95 +161,47 @@ SYS_TZ="$(timedatectl show --property=Timezone --value)"
 SYS_NTP="$(timedatectl show --property=NTP --value)"
 echo "   ✔ system timezone: $SYS_TZ / NTP: $SYS_NTP"
 
-echo "[4/10] Verifying MySQL root access and creating DB/user..."
-if mysql -e "SELECT 1;" >/dev/null 2>&1; then
-  echo "   root has no password — setting it to ${MYSQL_ROOT_PASS}"
-  mysql <<EOF || { echo "❌ failed to set MySQL root password"; exit 1; }
-ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '${MYSQL_ROOT_PASS}';
-FLUSH PRIVILEGES;
-EOF
-  echo "   ✔ root password set"
-elif mysql -u root -p"${MYSQL_ROOT_PASS}" -e "SELECT 1;" >/dev/null 2>&1; then
-  echo "   ✔ root already uses ${MYSQL_ROOT_PASS} — continuing"
-else
-  echo "❌ Cannot connect to MySQL as root."
-  echo "   Expected password: ${MYSQL_ROOT_PASS}"
-  echo "   Reset manually:"
-  echo "     systemctl stop mysql"
-  echo "     mkdir -p /var/run/mysqld && chown mysql:mysql /var/run/mysqld"
-  echo "     mysqld_safe --skip-grant-tables --skip-networking &"
-  echo "     sleep 5"
-  echo "     mysql -u root -e \"FLUSH PRIVILEGES; ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '${MYSQL_ROOT_PASS}'; FLUSH PRIVILEGES;\""
-  echo "     mysqladmin -u root -p'${MYSQL_ROOT_PASS}' shutdown"
-  echo "     systemctl start mysql"
-  exit 1
-fi
+echo "[4/10] Setting up PostgreSQL DB/user..."
+# Ensure cluster is running
+systemctl enable postgresql >/dev/null 2>&1 || true
+systemctl restart postgresql || { echo "❌ postgresql failed to start"; exit 1; }
 
-echo "   Setting MySQL default timezone to +06:00..."
-cat >/etc/mysql/mysql.conf.d/timezone.cnf <<'EOF_TZ'
-[mysqld]
-default-time-zone = "+06:00"
-EOF_TZ
-systemctl restart mysql
-sleep 2
+# Set postgres superuser password (reuse MYSQL_ROOT_PASS var name as DB root pass)
+sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL || { echo "❌ failed to set postgres password"; exit 1; }
+ALTER USER postgres WITH PASSWORD '${MYSQL_ROOT_PASS}';
+SQL
 
-chmod 755 /etc/mysql
-chmod 755 /etc/mysql/mysql.conf.d
-chmod 644 /etc/mysql/mysql.conf.d/timezone.cnf
+# Create DB + user (idempotent)
+sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL || { echo "❌ failed to create DB/user"; exit 1; }
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${DB_USER}') THEN
+    CREATE ROLE ${DB_USER} LOGIN PASSWORD '${DB_PASS}';
+  ELSE
+    ALTER ROLE ${DB_USER} WITH PASSWORD '${DB_PASS}';
+  END IF;
+END
+$$;
+SELECT 'CREATE DATABASE ${DB_NAME}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${DB_NAME}')\gexec
+GRANT ALL PRIVILEGES ON DATABASE ${DB_NAME} TO ${DB_USER};
+SQL
 
-echo "   Loading MySQL timezone definitions..."
-if ! mysql -u root -p"${MYSQL_ROOT_PASS}" -N -e \
-  "SELECT CONVERT_TZ('2026-11-28 05:00:00','UTC','Asia/Dhaka');" \
-  2>/dev/null | grep -q '2026-11-28 11:00:00'; then
+# Timezone for the database
+sudo -u postgres psql -d "${DB_NAME}" -c "ALTER DATABASE ${DB_NAME} SET timezone TO 'Asia/Dhaka';" >/dev/null 2>&1 || true
 
-    echo "   Timezone definitions missing. Importing..."
-    if [[ -d /usr/share/zoneinfo ]]; then
-        mysql_tzinfo_to_sql /usr/share/zoneinfo 2>/dev/null | \
-          mysql -u root -p"${MYSQL_ROOT_PASS}" mysql || {
-            echo "❌ MySQL timezone import failed"; exit 1; }
-        mysql -u root -p"${MYSQL_ROOT_PASS}" -e "FLUSH PRIVILEGES;" || {
-            echo "❌ Failed to refresh MySQL privileges"; exit 1; }
-    else
-        echo "❌ /usr/share/zoneinfo not found"; exit 1
-    fi
-else
-    echo "   ✔ MySQL timezone definitions already available"
-fi
-
-echo "   Verifying Asia/Dhaka timezone conversion..."
-TZ_RESULT=$(mysql -u root -p"${MYSQL_ROOT_PASS}" -N -e \
-  "SELECT CONVERT_TZ('2026-11-28 05:00:00','UTC','Asia/Dhaka');" 2>/dev/null)
-if [[ "$TZ_RESULT" == "2026-11-28 11:00:00" ]]; then
-    echo "   ✔ MySQL timezone definitions loaded successfully"
-else
-    echo "❌ MySQL timezone conversion failed: ${TZ_RESULT}"; exit 1
-fi
-
-MYSQL_TZ=$(mysql -u root -p"${MYSQL_ROOT_PASS}" -N -e "SELECT @@global.time_zone;" 2>/dev/null || echo "unknown")
-if [[ "$MYSQL_TZ" == "+06:00" ]]; then
-  echo "   ✔ MySQL timezone: $MYSQL_TZ"
-else
-  echo "   ⚠ MySQL timezone check returned: $MYSQL_TZ (expected +06:00)"
-fi
-
-mysql -u root -p"${MYSQL_ROOT_PASS}" <<EOF || { echo "❌ failed to create DB/user"; exit 1; }
-CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER IF NOT EXISTS '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';
-ALTER USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';
-GRANT ALL PRIVILEGES ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';
-FLUSH PRIVILEGES;
-EOF
-echo "   ✔ DB '$DB_NAME' + user '$DB_USER' ready"
+echo "   ✔ DB '$DB_NAME' + user '$DB_USER' ready (PostgreSQL)"
 
 # ─────────────────────────────────────────────────────────────────
 #  Import FreeRADIUS's own default schema (idempotent)
 # ─────────────────────────────────────────────────────────────────
-echo "   Importing FreeRADIUS default MySQL schema..."
-RADCHECK_EXISTS=$(mysql -u root -p"${MYSQL_ROOT_PASS}" "${DB_NAME}" \
-  -N -e "SHOW TABLES LIKE 'radcheck';" 2>/dev/null)
+echo "   Importing FreeRADIUS default PostgreSQL schema..."
+RADCHECK_EXISTS=$(sudo -u postgres psql -d "${DB_NAME}" -tAc \
+  "SELECT 1 FROM information_schema.tables WHERE table_name='radcheck' LIMIT 1;" 2>/dev/null)
 if [[ -z "$RADCHECK_EXISTS" ]]; then
-  mysql -u root -p"${MYSQL_ROOT_PASS}" "${DB_NAME}" < "$FREERADIUS_SCHEMA" \
+  sudo -u postgres psql -d "${DB_NAME}" -v ON_ERROR_STOP=1 -f "$FREERADIUS_SCHEMA" \
     || { echo "❌ FreeRADIUS schema import failed"; exit 1; }
+  # Grant ownership/privileges to app user
+  sudo -u postgres psql -d "${DB_NAME}" -c "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${DB_USER};" >/dev/null 2>&1 || true
   echo "   ✔ FreeRADIUS default schema imported"
 else
   echo "   ✔ FreeRADIUS tables already present — skipping schema import"
@@ -260,12 +212,12 @@ fi
 #  managed=False — FreeRADIUS's default schema does not include it)
 # ─────────────────────────────────────────────────────────────────
 echo "   Ensuring 'nas.device_group' column exists..."
-COL_EXISTS=$(mysql -u root -p"${MYSQL_ROOT_PASS}" -N -e \
-  "SELECT COUNT(*) FROM information_schema.COLUMNS
-   WHERE TABLE_SCHEMA='${DB_NAME}' AND TABLE_NAME='nas' AND COLUMN_NAME='device_group';" 2>/dev/null)
+COL_EXISTS=$(sudo -u postgres psql -d "${DB_NAME}" -tAc \
+  "SELECT COUNT(*) FROM information_schema.columns
+   WHERE table_schema='public' AND table_name='nas' AND column_name='device_group';" 2>/dev/null)
 if [[ "$COL_EXISTS" -eq 0 ]]; then
-  mysql -u root -p"${MYSQL_ROOT_PASS}" "${DB_NAME}" \
-    -e "ALTER TABLE nas ADD COLUMN device_group VARCHAR(64) NULL;" \
+  sudo -u postgres psql -d "${DB_NAME}" -v ON_ERROR_STOP=1 \
+    -c "ALTER TABLE nas ADD COLUMN device_group VARCHAR(64);" \
     || { echo "❌ failed to add device_group column"; exit 1; }
   echo "   ✔ device_group column added to nas"
 else
@@ -301,7 +253,7 @@ chown -R freerad:freerad "$FR_CONF_DIR" 2>/dev/null || true
 SQLCONF="$FR_CONF_DIR/mods-available/sql"
 if [[ -f "$SQLCONF" ]]; then
   sed -i "s/^\(\s*\)server\s*=.*/\1server = \"localhost\"/"      "$SQLCONF" || true
-  sed -i "s/^\(\s*\)port\s*=.*/\1port = 3306/"                  "$SQLCONF" || true
+  sed -i "s/^\(\s*\)port\s*=.*/\1port = 5432/"                  "$SQLCONF" || true
   sed -i "s/^\(\s*\)login\s*=.*/\1login = \"${DB_USER}\"/"       "$SQLCONF" || true
   sed -i "s/^\(\s*\)password\s*=.*/\1password = \"${DB_PASS}\"/" "$SQLCONF" || true
   sed -i "s/^\(\s*\)radius_db\s*=.*/\1radius_db = \"${DB_NAME}\"/" "$SQLCONF" || true
@@ -663,7 +615,7 @@ EnvironmentFile=${PROJECT_ROOT}/.env
 RuntimeDirectory=gunicorn
 RuntimeDirectoryMode=0750
 Environment=HOME=/run/gunicorn
-ExecStart=${PROJECT_ROOT}/venv/bin/gunicorn ${WSGI_MODULE}:application --workers ${GUNICORN_WORKERS:-3} --bind ${GUNICORN_BIND:-0.0.0.0:8000} --worker-class=gevent
+ExecStart=${PROJECT_ROOT}/venv/bin/gunicorn ${WSGI_MODULE}:application --workers ${GUNICORN_WORKERS:-2} --bind ${GUNICORN_BIND:-0.0.0.0:8000} --worker-class=gevent
 
 [Install]
 WantedBy=multi-user.target

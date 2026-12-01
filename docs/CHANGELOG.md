@@ -18,6 +18,27 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-01 - Migrate data plane to PostgreSQL + FastAPI scaffold
+- Type: Change
+- Status: In Progress
+- Summary:
+  - Django app DB engine default mysql→postgresql (psycopg); .env/CI updated.
+  - FreeRADIUS sql module dialect mysql→postgresql, port 5432.
+  - deploy.sh: postgresql + freeradius-postgresql, DB/user creation, schema import; nginx already.
+  - New `app_fastapi/` scaffold (FastAPI + SQLAlchemy) with healthz + RadUser/Nas endpoints and tests (3 passing).
+  - gunicorn workers default 3→2 for process reduction.
+- Files:
+  - `app/requirements.txt`, `app/radius_manager/settings.py`, `app/.env.example`
+  - `freeradius/mods-available/sql`, `deploy.sh`, `.github/workflows/ci.yml`
+  - `app_fastapi/` (new), `README.md`
+- Verification:
+  - `python manage.py check` passes (SQLite fallback).
+  - `app_fastapi` pytest: 3 passed.
+  - deploy.sh not executed (no root); needs host review.
+- Next:
+  - FastAPI parity (admin UI, CoA, reports), Alembic migrations, cutover.
+
+
 ### 2026-12-01 - Live rollout: secrets, TLS, auth verification
 - Type: Change
 - Status: Done

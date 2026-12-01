@@ -1,6 +1,6 @@
 Django==6.1.3
 pycryptodome
-mysqlclient
+psycopg[binary]>=3.2
 gevent
 gunicorn
 django-jazzmin

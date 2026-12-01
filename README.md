@@ -32,8 +32,8 @@ sudo bash ./deploy.sh
 
 ## What deploy does
 
-- Installs system packages (MySQL, FreeRADIUS, Nginx, Python build deps)
-- Configures MySQL DB/user and imports FreeRADIUS default schema
+- Installs system packages (PostgreSQL, FreeRADIUS, nginx, Python build deps)
+- Configures PostgreSQL DB/user and imports FreeRADIUS default schema
 - Copies `app/` to `/opt/radius_manager`, creates venv, installs requirements
 - Writes `/opt/radius_manager/.env` (mode 640) — secrets stay out of code
 - Runs migrations, collectstatic, creates admin user

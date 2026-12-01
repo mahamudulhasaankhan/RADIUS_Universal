@@ -39,7 +39,7 @@ sql {
 	#
 #	dialect = "sqlite"
 
-       dialect = "mysql"
+       dialect = "postgresql"
 
 
 	#
@@ -162,7 +162,7 @@ sql {
 	# Connection info:
 	#
 	server = "localhost"
-	port = 3306
+	port = 5432
 	login = "radius"
 	# Placeholder — deploy.sh replaces this with the generated DB password.
 	password = "CHANGE_ME"

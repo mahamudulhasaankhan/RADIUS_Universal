@@ -83,11 +83,11 @@ TEMPLATES = [
 WSGI_APPLICATION = 'radius_manager.wsgi.application'
 
 # ── Database ─────────────────────────────────────────────────────────
-# MySQL in production (deploy.sh sets DJANGO_DB_*); SQLite fallback keeps
+# PostgreSQL in production (deploy.sh sets DJANGO_DB_*); SQLite fallback keeps
 # `manage.py check` / tests usable without a database server.
 _DB_ENGINE = os.environ.get(
     'DJANGO_DB_ENGINE',
-    'django.db.backends.mysql' if os.environ.get('DJANGO_DB_NAME') else 'django.db.backends.sqlite3',
+    'django.db.backends.postgresql' if os.environ.get('DJANGO_DB_NAME') else 'django.db.backends.sqlite3',
 )
 
 if _DB_ENGINE == 'django.db.backends.sqlite3':
@@ -105,8 +105,8 @@ else:
             'USER': os.environ.get('DJANGO_DB_USER', 'radius'),
             'PASSWORD': os.environ.get('DJANGO_DB_PASSWORD', ''),
             'HOST': os.environ.get('DJANGO_DB_HOST', 'localhost'),
-            'PORT': os.environ.get('DJANGO_DB_PORT', '3306'),
-            'OPTIONS': {'charset': 'utf8mb4'},
+            'PORT': os.environ.get('DJANGO_DB_PORT', '5432'),
+            'OPTIONS': {},
         }
     }
 
