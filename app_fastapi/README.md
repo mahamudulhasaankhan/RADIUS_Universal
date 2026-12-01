@@ -1,6 +1,6 @@
 # FastAPI application
 
-This is the active management app. SQLAdmin serves the browser admin UI at `/admin/`; JSON endpoints are under `/api/` and use HTTP Basic credentials from `ADMIN_USER` / `ADMIN_PASS`. Use HTTPS for all non-local access.
+This is the active management app. SQLAdmin serves the browser admin UI at `/` (login at `/login`) to preserve the previous portal layout; `/admin/` redirects to the root UI. JSON endpoints are under `/api/` and use HTTP Basic credentials from `ADMIN_USER` / `ADMIN_PASS`. Use HTTPS for all non-local access.
 
 ## Local development
 ```bash

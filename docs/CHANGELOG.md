@@ -18,6 +18,20 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-01 - Restore root-mounted admin and legacy login credentials
+- Type: Fix
+- Status: Done
+- Summary:
+  - SQLAdmin is mounted at `/` to match the previous Django portal layout; `/login` is the login route and legacy `/admin/` links redirect to root.
+  - Restored FastAPI admin username/password from the protected pre-migration Django credentials file; password was not printed.
+- Files:
+  - `app_fastapi/app/main.py`, `app_fastapi/app/admin.py`
+  - `README.md`, `app_fastapi/README.md`, `docs/CHANGELOG.md`
+- Verification:
+  - Existing username/password login succeeded and issued a session cookie.
+  - `/` redirects to `/login`; `/login` returns 200; `/healthz` returns 200.
+  - FastAPI tests: 9 passed.
+
 ### 2026-12-01 - Redirect portal root to FastAPI admin
 - Type: Change
 - Status: Done

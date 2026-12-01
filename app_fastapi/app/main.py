@@ -26,9 +26,14 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(reports.router, prefix="/api")
 
 
-@app.get("/", include_in_schema=False)
-def root():
-    return RedirectResponse(url="/admin/", status_code=302)
+@app.get("/admin", include_in_schema=False)
+def legacy_admin_root():
+    return RedirectResponse(url="/", status_code=302)
+
+
+@app.get("/admin/{path:path}", include_in_schema=False)
+def legacy_admin_path(path: str):
+    return RedirectResponse(url=f"/{path}", status_code=302)
 
 
 setup_admin(app)

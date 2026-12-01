@@ -21,7 +21,8 @@ Installer prerequisites: Ubuntu/Debian, systemd, internet access, and sudo/root.
 Credentials are generated and saved to `/root/deployment_credentials.txt` (mode 600). The installer does not print passwords. HTTPS uses a self-signed certificate by default; install a trusted certificate for public production access. Firewall rules are not changed automatically.
 
 ## Access
-- Admin UI: `https://<server-ip>/admin/`
+- Admin UI: `https://<server-ip>/` (root-mounted; login at `/login`)
+- Legacy `/admin/` path redirects to the root admin UI.
 - Health: `https://<server-ip>/healthz`
 - API docs: `https://<server-ip>/docs` (API endpoints require HTTP Basic admin authentication)
 - FreeRADIUS: UDP 1812 auth, UDP 1813 accounting
