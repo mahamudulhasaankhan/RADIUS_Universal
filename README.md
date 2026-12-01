@@ -71,6 +71,12 @@ theke reuse, tarpor random 24-char generate hoy). `GUNICORN_BIND` /
 Secret rotation, git-history purge, TLS, firewall steps: `docs/SECURITY.md`
 (live server-e `deploy/rotate-secrets.sh` + `deploy/harden.sh` + `deploy/tls-selfsigned.sh` ache).
 
+## Firewall / IP allowlist
+
+- App-level: Django admin → **Site Settings** → `Allowed IPs` (comma-separated IPs/CIDRs, blank = allow all). Immediate effect, no restart.
+- CLI (no admin needed): `python manage.py set_allowed_ips 10.0.0.5 192.168.1.0/24` (or `--clear`).
+- OS-level (UFW, root): `sudo python manage.py sync_firewall` (dry-run) then `sudo python manage.py sync_firewall --apply`. SSH (port 22) is always allowed first to avoid lockout; if `allowed_ips` is blank, ports 80/443 stay open to all.
+
 ## Rerun / Reset
 
 - Rerun reuses existing creds from `/root/deployment_credentials.txt` when present.
