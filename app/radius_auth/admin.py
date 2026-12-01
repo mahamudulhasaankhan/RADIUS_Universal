@@ -94,6 +94,17 @@ class RadUserAdminForm(forms.ModelForm):
             self.fields['calling_station_ids'].initial = '\n'.join(current_calling_ids)
 
 
+@admin.register(SiteSettings)
+class SiteSettingsAdmin(admin.ModelAdmin):
+    list_display = ('site_name', 'default_permission_level', 'session_idle_minutes', 'maintenance_mode', 'updated_at')
+
+    def has_add_permission(self, request):
+        return not SiteSettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(RadUser)
 class RadUserAdmin(admin.ModelAdmin):
     form = RadUserAdminForm

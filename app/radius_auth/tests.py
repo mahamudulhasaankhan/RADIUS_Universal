@@ -1,7 +1,7 @@
 from django.test import TestCase
 
 from radius_auth.admin import RadUserAdminForm, _fmt_duration, generate_nt_hash
-from radius_auth.models import CallingStationId, NasPermission, RadUser
+from radius_auth.models import CallingStationId, NasPermission, RadUser, SiteSettings
 
 
 class HealthzTests(TestCase):
@@ -66,4 +66,26 @@ class UsernameRenameCascadeTests(TestCase):
         self.assertTrue(NasPermission.objects.filter(username='new-name').exists())
         self.assertTrue(CallingStationId.objects.filter(username='new-name').exists())
         self.assertFalse(NasPermission.objects.filter(username='old-name').exists())
+
+
+class SiteSettingsTests(TestCase):
+    def test_singleton_enforced(self):
+        a = SiteSettings.get()
+        b = SiteSettings(site_name="Second")
+        b.save()
+        self.assertEqual(SiteSettings.objects.count(), 1)
+        self.assertEqual(SiteSettings.get().pk, 1)
+        self.assertEqual(SiteSettings.get().site_name, "Second")
+
+    def test_defaults(self):
+        s = SiteSettings.get()
+        self.assertEqual(s.default_permission_level, "Mikrotik-Read")
+        self.assertEqual(s.session_idle_minutes, 30)
+        self.assertFalse(s.maintenance_mode)
+
+    def test_maintenance_mode_toggle(self):
+        s = SiteSettings.get()
+        s.maintenance_mode = True
+        s.save()
+        self.assertTrue(SiteSettings.get().maintenance_mode)
         self.assertFalse(CallingStationId.objects.filter(username='old-name').exists())

@@ -66,6 +66,42 @@ class RadUser(models.Model):
         super().delete(*args, **kwargs)
 
 
+class SiteSettings(models.Model):
+    """Singleton site-wide configuration editable from Django admin."""
+
+    site_name = models.CharField(max_length=120, default="RADIUS Manager")
+    default_permission_level = models.CharField(max_length=64, default="Mikrotik-Read")
+    session_idle_minutes = models.PositiveIntegerField(default=30)
+    maintenance_mode = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "sitesettings"
+        verbose_name = "Site Settings"
+        verbose_name_plural = "Site Settings"
+
+    def __str__(self):
+        return self.site_name
+
+    def save(self, *args, **kwargs):
+        # Enforce singleton: always pk=1.
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get(cls):
+        obj, _ = cls.objects.get_or_create(
+            pk=1,
+            defaults={
+                "site_name": "RADIUS Manager",
+                "default_permission_level": "Mikrotik-Read",
+                "session_idle_minutes": 30,
+                "maintenance_mode": False,
+            },
+        )
+        return obj
+
+
 class RadGroupCheck(models.Model):
     id = models.AutoField(primary_key=True)
     groupname = models.CharField(max_length=64)
