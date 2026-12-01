@@ -28,8 +28,7 @@ urlpatterns = [
     # Legacy /admin/ links redirect to root (admin is mounted at / now).
     re_path(r'^admin/(?P<path>.*)$', RedirectView.as_view(url='/%(path)s', permanent=False)),
     path('admin/', RedirectView.as_view(url='/', permanent=False)),
-    # Login renders directly at / (no redirect, URL stays on /).
-    path('', admin.site.login, name='home'),
     # Admin mounted at root: no /admin/ prefix anywhere.
+    # (Unauthenticated / redirects to /login/?next=/ automatically.)
     path('', admin.site.urls),
 ]
