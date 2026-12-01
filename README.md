@@ -5,7 +5,7 @@ The project is designed for Ubuntu/Debian servers with systemd. The FastAPI app 
 
 ## Stack
 - FreeRADIUS 3.x — authentication and accounting (UDP 1812/1813)
-- FastAPI + SQLAdmin — management UI and API
+- FastAPI + custom Jinja2 UI — management preview and API (SQLAdmin retained temporarily at `/sqladmin`)
 - PostgreSQL — FreeRADIUS schema plus application tables
 - Uvicorn + nginx — app service and HTTPS reverse proxy
 
@@ -27,10 +27,10 @@ Credentials are generated and saved to `/root/deployment_credentials.txt` (mode 
 - API docs: `https://<server-ip>/docs` (API endpoints require HTTP Basic admin authentication)
 - FreeRADIUS: UDP 1812 auth, UDP 1813 accounting
 
-The API uses the same credentials as the SQLAdmin UI. Keep the admin password private and use HTTPS.
+The custom UI uses the preserved admin credentials via a secure session; `/api/*` uses the same credentials with HTTP Basic. SQLAdmin remains as a temporary fallback at `/sqladmin`; the new custom pages are read-only preview. Keep the admin password private and use HTTPS.
 
 ## RADIUS provisioning
-Add NAS entries under the admin UI's **NAS** model. With `read_clients = yes`, FreeRADIUS reads NAS clients from PostgreSQL. Add user authorization entries using the relevant RADIUS tables and project policy tables. After changing NAS clients, restart FreeRADIUS if the client list is not refreshed automatically.
+The custom UI currently displays NAS/users/permissions/session data read-only so you can review the new layout. It does not yet save edits. SQLAdmin is temporarily available at `/sqladmin` as a fallback, but avoid user/password changes there until the RADIUS `radcheck` synchronization work is complete. FreeRADIUS reads clients from PostgreSQL with `read_clients = yes`.
 
 ## Operations
 ```bash
@@ -44,7 +44,7 @@ sudo bash ./deploy/rotate-secrets.sh
 Backups are stored under `/var/backups/radius-manager` with 14-day retention. Before any restore or schema cleanup, take an additional backup and verify it.
 
 ## Project layout
-- `app_fastapi/` — FastAPI app, SQLAlchemy models, SQLAdmin and Alembic migrations
+- `app_fastapi/` — FastAPI custom UI, read-only views, SQLAlchemy models, SQLAdmin fallback, and Alembic migrations
 - `freeradius/` — FreeRADIUS config overlay
 - `deploy.sh` — installer/deployer
 - `deploy/` — systemd unit and operations scripts

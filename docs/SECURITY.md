@@ -13,7 +13,7 @@
 - Firewall policy is not automatically changed by the installer to avoid SSH lockout. Review `deploy/harden.sh` and your network before applying rules.
 
 ## Application controls
-- SQLAdmin and `/api/*` require the configured FastAPI admin credentials.
+- The custom Jinja2 UI requires a secure admin session; `/api/*` requires HTTP Basic credentials. The temporary SQLAdmin fallback at `/sqladmin` has its own authenticated session.
 - Health endpoint `/healthz` is public and intentionally reveals only service/database status.
 - `SiteSettings.allowed_ips` supports an optional comma-separated IP/CIDR allowlist. Keep it empty only when network controls provide equivalent protection.
 - NAS shared secrets and password hashes must not be included in list/report API responses or logs.

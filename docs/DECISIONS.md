@@ -19,6 +19,18 @@ Project-er important decisions, karon, ebong impact ei file-e record thakbe.
 
 ## Decisions
 
+### 2026-12-01 - Use a custom Jinja2 UI for the primary portal
+- Status: Accepted
+- Context:
+  - Generic SQLAdmin pages did not preserve the old Jazzmin/Django portal layout or its grouped workflows.
+- Decision:
+  - The primary interface is a custom FastAPI/Jinja2 UI with the prior section structure; SQLAdmin is only a temporary fallback at `/sqladmin` during review.
+  - The first preview is read-only. Write actions are added only after the user reviews the layout and RADIUS data flows are verified.
+- Why:
+  - It gives the user a visible, reviewable replacement before enabling state-changing forms.
+- Consequences:
+  - Custom auth, CSRF, read-only data views, styles, and tests are maintained by the project.
+
 ### 2026-12-01 - FastAPI-only management runtime
 - Status: Accepted
 - Context:

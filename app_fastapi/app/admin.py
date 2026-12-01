@@ -38,7 +38,7 @@ def setup_admin(app):
     secret_key = os.getenv("ADMIN_SECRET")
     if not secret_key:
         raise RuntimeError("ADMIN_SECRET must be set")
-    admin = Admin(app, async_engine, base_url="/", authentication_backend=AdminAuth(secret_key=secret_key))
+    admin = Admin(app, async_engine, base_url="/sqladmin", authentication_backend=AdminAuth(secret_key=secret_key))
     # Register views
     class RadUserAdmin(ModelView, model=RadUser):
         column_list = ["id", "username", "full_name", "email", "is_active", "department", "creation_date"]

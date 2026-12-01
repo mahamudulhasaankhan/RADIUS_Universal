@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · RADIUS Manager</title>
+  <link rel="stylesheet" href="/assets/admin.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/">
+      <span class="brand-mark">R</span>
+      <span><strong>RADIUS</strong><small>MANAGEMENT</small></span>
+    </a>
+    <nav aria-label="Main navigation">
+      {% for group in nav_items %}
+      <section class="nav-group">
+        <div class="nav-heading">{{ group["section"] }}</div>
+        {% for item in group["items"] %}
+        <a class="nav-link {% if active == item.href %}active{% endif %}" href="{{ item.href }}">
+          <span class="nav-icon">{{ item.icon }}</span><span>{{ item.label }}</span>
+        </a>
+        {% endfor %}
+      </section>
+      {% endfor %}
+    </nav>
+    <div class="sidebar-bottom">
+      <span class="secure-dot"></span><span>Secure session</span>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="crumb">RADIUS Manager <span>/</span> {{ title }}</div>
+      <div class="top-user"><span class="avatar">{{ admin_user[:1]|upper }}</span><span>{{ admin_user }}</span>
+        <form action="/logout" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="logout" type="submit">Sign out</button>
+        </form>
+      </div>
+    </header>
+    <main class="content">
+      <div class="page-title"><div><div class="eyebrow">RADIUS ADMINISTRATION</div><h1>{{ title }}</h1></div></div>
+      {% if note %}<div class="notice">{{ note }}</div>{% endif %}
+      {% block content %}{% endblock %}
+      <footer>RADIUS Manager <span>·</span> FreeRADIUS management console</footer>
+    </main>
+  </div>
+</body>
+</html>

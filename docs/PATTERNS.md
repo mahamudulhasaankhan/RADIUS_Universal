@@ -2,7 +2,7 @@
 
 ## Runtime architecture
 - FreeRADIUS owns RADIUS packet processing and its SQL tables (`radcheck`, `radreply`, `radacct`, `nas`, etc.).
-- FastAPI + SQLAdmin is the only management application.
+- FastAPI is the management app; the primary UI is custom Jinja2, with SQLAdmin temporarily retained as a fallback at `/sqladmin`.
 - PostgreSQL is shared by FreeRADIUS and FastAPI; FreeRADIUS schema is maintained from the matching package schema.
 - Uvicorn runs as `www-data`; nginx terminates HTTPS and proxies to `127.0.0.1:8000`.
 

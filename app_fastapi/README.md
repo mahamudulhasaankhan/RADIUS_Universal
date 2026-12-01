@@ -1,6 +1,6 @@
 # FastAPI application
 
-This is the active management app. SQLAdmin serves the browser admin UI at `/` (login at `/login`) to preserve the previous portal layout; `/admin/` redirects to the root UI. JSON endpoints are under `/api/` and use HTTP Basic credentials from `ADMIN_USER` / `ADMIN_PASS`. Use HTTPS for all non-local access.
+This is the active management app. The primary browser UI is a custom Jinja2 interface at `/` with session login at `/login`, styled to follow the former RADIUS Manager layout. Pages are currently a **read-only preview**. SQLAdmin remains temporarily mounted at `/sqladmin` as a fallback while the custom UI is reviewed. JSON endpoints are under `/api/` and use HTTP Basic credentials from `ADMIN_USER` / `ADMIN_PASS`. Use HTTPS for all non-local access.
 
 ## Local development
 ```bash

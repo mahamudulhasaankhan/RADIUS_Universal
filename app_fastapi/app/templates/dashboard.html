@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stat-grid">
+  <a class="stat-card" href="/users"><span class="stat-icon blue">♙</span><span class="stat-label">Total users</span><strong>{{ stats.users }}</strong><small>{{ stats.active_users }} active</small></a>
+  <a class="stat-card" href="/nas"><span class="stat-icon violet">▣</span><span class="stat-label">NAS devices</span><strong>{{ stats.nas }}</strong><small>Registered clients</small></a>
+  <a class="stat-card" href="/sessions"><span class="stat-icon green">◉</span><span class="stat-label">Online sessions</span><strong>{{ stats.online }}</strong><small>Currently connected</small></a>
+  <a class="stat-card" href="/device-groups"><span class="stat-icon amber">▦</span><span class="stat-label">Device groups</span><strong>{{ stats.groups }}</strong><small>Configured groups</small></a>
+</section>
+<section class="panel">
+  <div class="panel-head"><div><h2>Recent authentication</h2><p>Latest FreeRADIUS authentication events</p></div><span class="pill">{{ stats.auth_events }} total</span></div>
+  {% if recent %}
+  <div class="table-wrap"><table><thead><tr><th>Username</th><th>Result</th><th>Date</th></tr></thead><tbody>
+  {% for item in recent %}<tr><td class="strong">{{ item.username }}</td><td><span class="status {% if item.reply|lower == 'access-accept' %}good{% else %}bad{% endif %}">{{ item.reply }}</span></td><td>{{ item.authdate or "—" }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">No authentication records found.</div>{% endif %}
+</section>
+<section class="preview-note"><strong>Read-only preview</strong><span>Review the layout first. Data editing actions are intentionally not enabled in this preview.</span></section>
+{% endblock %}

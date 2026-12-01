@@ -11,7 +11,8 @@
 - [ ] Confirm BlastRADIUS `require_message_authenticator` compatibility for each NAS
 
 ## P1 — Product parity
-- [x] SQLAdmin CRUD for users, NAS, groups, permissions, calling-station IDs, and RADIUS data
+- [x] Custom read-only Jinja2 UI preview for dashboard, users, NAS, groups, permissions, sessions, and settings
+- [ ] Custom UI write forms and old Django admin workflow parity (SQLAdmin fallback remains temporarily)
 - [x] Health endpoint and top-users report endpoint
 - [x] NT-hash helper and protected credential verification endpoint
 - [ ] CoA / Disconnect session action

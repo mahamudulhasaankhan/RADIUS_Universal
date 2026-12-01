@@ -18,6 +18,22 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-01 - Add custom read-only Jinja2 admin preview
+- Type: Change
+- Status: Done
+- Summary:
+  - Replaced the primary SQLAdmin UI with custom FastAPI/Jinja2 pages matching the former grouped portal layout.
+  - Added read-only dashboard, users, NAS, permissions, device groups, calling-station IDs, online sessions, accounting, and site settings views.
+  - Preserved admin session login; SQLAdmin is temporarily available at `/sqladmin` as a fallback.
+  - Hidden password hashes and NAS secrets; static assets served locally without external CDN.
+- Files:
+  - `app_fastapi/app/ui.py`, `app_fastapi/app/main.py`, `app_fastapi/app/templates/`, `app_fastapi/app/static/`
+  - `README.md`, `docs/`, `app_fastapi/requirements.txt`
+- Verification:
+  - FastAPI tests: 10 passed.
+  - Live login succeeded; root dashboard, all read-only sections, CSS, SQLAdmin fallback, and health endpoint returned 200.
+
+
 ### 2026-12-01 - Restore root-mounted admin and legacy login credentials
 - Type: Fix
 - Status: Done
