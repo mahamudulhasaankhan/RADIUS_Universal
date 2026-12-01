@@ -5,11 +5,12 @@ This folder is a plain-file deploy bundle (no `*.tar` required).
 ## Structure
 
 - `deploy.sh` - main installer (run as root/sudo)
-- `app/` - Django project source
-  - `manage.py`
-  - `radius_manager/` - Django settings/urls/wsgi/asgi
-  - `radius_auth/` - app code, models, admin, migrations, management commands
-  - `requirements.txt`
+- `app_fastapi/` - FastAPI application (primary)
+  - `app/main.py` - FastAPI app + sqladmin
+  - `app/models.py` - SQLAlchemy models
+  - `app/routers/` - API endpoints
+  - `alembic/` - migrations
+- `legacy/django/` - retired Django app (reference only)
 - `freeradius/` - FreeRADIUS config overlay (auto-detected config dir: `/etc/freeradius/3.0`, `3.2`, ...)
 - `web/index.html` - legacy landing page (unused with Nginx)
 - `deploy/` - service/reference files + operational scripts
@@ -37,7 +38,7 @@ sudo bash ./deploy.sh
 - Copies `app/` to `/opt/radius_manager`, creates venv, installs requirements
 - Writes `/opt/radius_manager/.env` (mode 640) — secrets stay out of code
 - Runs migrations, collectstatic, creates admin user
-- Sets up gunicorn (`www-data`, `:8000`), Nginx (`:80`/`:443`), FreeRADIUS
+- Sets up uvicorn (`www-data`, `:8000`), Nginx (`:80`/`:443`), FreeRADIUS
   (`read_clients = yes`, NAS list from Django), stale-session cron
 - Installs daily backup cron (02:30, 14-day retention)
 

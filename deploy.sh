@@ -28,7 +28,7 @@ else
   DEPLOY_DIR="/root"
 fi
 
-APP_SRC="$DEPLOY_DIR/app"
+APP_SRC="$DEPLOY_DIR/app_fastapi"
 FREERADIUS_SRC="$DEPLOY_DIR/freeradius"
 INDEX_HTML="$DEPLOY_DIR/web/index.html"
 REQUIREMENTS="$DEPLOY_DIR/app/requirements.txt"
@@ -50,12 +50,12 @@ MISSING=0
 for f in "$INDEX_HTML" "$REQUIREMENTS"; do
   if [[ -f "$f" ]]; then echo "   ✔ $f"; else echo "   ✘ MISSING: $f"; MISSING=1; fi
 done
-if [[ -d "$APP_SRC" && -f "$APP_SRC/manage.py" ]]; then
-  echo "   ✔ $APP_SRC (Django source)"
+if [[ -d "$APP_SRC" && -f "$APP_SRC/app/main.py" ]]; then
+  echo "   ✔ $APP_SRC (FastAPI source)"
 elif [[ -f "$LEGACY_PROJECT_TAR" ]]; then
   echo "   ✔ $LEGACY_PROJECT_TAR (legacy tar mode)"
 else
-  echo "   ✘ MISSING: $APP_SRC/manage.py or $LEGACY_PROJECT_TAR"; MISSING=1
+  echo "   ✘ MISSING: $APP_SRC/app/main.py"; MISSING=1
 fi
 if [[ -d "$FREERADIUS_SRC" ]]; then
   echo "   ✔ $FREERADIUS_SRC (FreeRADIUS config)"
@@ -269,17 +269,13 @@ fi
 
 echo "[6/10] Installing Django project..."
 mkdir -p /opt/radius_manager
-if [[ -d "$APP_SRC" && -f "$APP_SRC/manage.py" ]]; then
+if [[ -d "$APP_SRC" && -f "$APP_SRC/app/main.py" ]]; then
   rm -rf /opt/radius_manager
   mkdir -p /opt/radius_manager
-  cp -a "$APP_SRC/." /opt/radius_manager/ || { echo "❌ django source copy failed"; exit 1; }
+  cp -a "$APP_SRC/." /opt/radius_manager/ || { echo "❌ fastapi source copy failed"; exit 1; }
   PROJECT_ROOT="/opt/radius_manager"
-elif [[ -f "$LEGACY_PROJECT_TAR" ]]; then
-  tar -xf "$LEGACY_PROJECT_TAR" -C /opt || { echo "❌ django tar extract failed"; exit 1; }
-  PROJECT_ROOT="$(find /opt -maxdepth 3 -name manage.py -printf '%h\n' | head -n1)"
-  [[ -n "$PROJECT_ROOT" ]] || { echo "❌ manage.py not found in /opt"; exit 1; }
 else
-  echo "❌ No Django source found"; exit 1
+  echo "❌ No FastAPI source found"; exit 1
 fi
 echo "   ✔ project root: $PROJECT_ROOT"
 
@@ -531,49 +527,15 @@ set -a
 set +a
 echo "   ✔ settings patched (env-driven, no secrets in code)"
 
-echo "   Running migrations..."
-"$VPY" manage.py migrate --noinput || { echo "❌ migrate failed"; exit 1; }
-"$VPY" manage.py collectstatic --noinput || echo "   ⚠ collectstatic had issues (continuing)"
-if [[ -d "$PROJECT_ROOT/staticfiles" ]]; then
-  chown -R root:www-data "$PROJECT_ROOT/staticfiles"
-  chmod -R g+rX,o-rwx "$PROJECT_ROOT/staticfiles"
-fi
+echo "   Running Alembic migrations..."
+"$VPY" -m alembic -c "$PROJECT_ROOT/alembic.ini" upgrade head || { echo "❌ alembic upgrade failed"; exit 1; }
 echo "   ✔ migrations done"
 
-echo "   Creating Django superuser..."
-"$VPY" manage.py shell <<PY || { echo "❌ superuser creation failed"; exit 1; }
-from django.contrib.auth import get_user_model
-User = get_user_model()
-if not User.objects.filter(username='${DJ_USER}').exists():
-    User.objects.create_superuser('${DJ_USER}', '${DJ_EMAIL}', '${DJ_PASS}')
-    print("   ✔ superuser created")
-else:
-    print("   ✔ superuser already exists")
-PY
+echo "   FastAPI admin credentials come from env (ADMIN_USER/ADMIN_PASS)."
 
-# ══════════════════════════════════════════════════════════════════
-#  Stale session cleanup — cron + logrotate
-# ══════════════════════════════════════════════════════════════════
-echo "   Verifying close_stale_sessions management command..."
-if find "${PROJECT_ROOT}" -path '*/management/commands/close_stale_sessions.py' | grep -q .; then
-  echo "   ✔ close_stale_sessions.py found in project"
-else
-  echo "   ⚠ close_stale_sessions.py NOT found in project tar"
-  echo "     Cron will be installed but will fail until the file is added."
-fi
-
-echo "   Setting up stale-session cleanup cron..."
 mkdir -p /var/log/radius-manager
-CRON_ENV="cd ${PROJECT_ROOT} && set -a && . ./.env && set +a"
-CRON_CMD="*/15 * * * * ${CRON_ENV} && ${PROJECT_ROOT}/venv/bin/python manage.py close_stale_sessions --minutes 30 >> /var/log/radius-manager/stale-cleanup.log 2>&1"
 BACKUP_CMD="30 2 * * * /usr/local/sbin/radius-manager-backup >> /var/log/radius-manager/backup.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'close_stale_sessions' | grep -v 'radius-manager-backup' || true; echo "$CRON_CMD"; echo "$BACKUP_CMD" ) | crontab -
-if crontab -l 2>/dev/null | grep -q 'close_stale_sessions'; then
-  echo "   ✔ stale-session cron installed (every 15 min, threshold 30 min)"
-else
-  echo "   ⚠ cron installation failed"
-fi
-
+( crontab -l 2>/dev/null | grep -v 'radius-manager-backup' || true; echo "$BACKUP_CMD" ) | crontab -
 if [[ -f "$DEPLOY_DIR/deploy/backup.sh" ]]; then
   install -m 750 -o root -g root "$DEPLOY_DIR/deploy/backup.sh" /usr/local/sbin/radius-manager-backup
   echo "   ✔ backup script installed (/usr/local/sbin/radius-manager-backup)"
@@ -581,7 +543,6 @@ else
   echo "   ⚠ deploy/backup.sh missing — backup cron will fail until it is added"
 fi
 
-echo "   Setting up logrotate for cleanup log..."
 cat >/etc/logrotate.d/radius-manager <<'EOFLOG'
 /var/log/radius-manager/*.log {
     weekly
@@ -595,37 +556,12 @@ cat >/etc/logrotate.d/radius-manager <<'EOFLOG'
 EOFLOG
 echo "   ✔ logrotate config installed"
 
-echo "[8/10] Setting up gunicorn service (Django on ${GUNICORN_BIND:-0.0.0.0:8000})..."
-SETTINGS_PKG="$(basename "$(dirname "$SETTINGS_FILE")")"
-WSGI_MODULE="${SETTINGS_PKG}.wsgi"
-echo "   wsgi module: $WSGI_MODULE"
-
-cat >/etc/systemd/system/gunicorn.service <<EOF2
-[Unit]
-Description=gunicorn daemon for Django project
-After=network.target
-
-[Service]
-User=www-data
-Group=www-data
-WorkingDirectory=${PROJECT_ROOT}
-EnvironmentFile=${PROJECT_ROOT}/.env
-# gunicorn's control socket lives under $HOME; without this it tries /var/www
-# (not writable by www-data) and logs "Control server error: Permission denied".
-RuntimeDirectory=gunicorn
-RuntimeDirectoryMode=0750
-Environment=HOME=/run/gunicorn
-ExecStart=${PROJECT_ROOT}/venv/bin/gunicorn ${WSGI_MODULE}:application --workers ${GUNICORN_WORKERS:-2} --bind ${GUNICORN_BIND:-0.0.0.0:8000} --worker-class=gevent
-
-[Install]
-WantedBy=multi-user.target
-EOF2
-
+echo "[8/10] Setting up uvicorn service (FastAPI on ${GUNICORN_BIND:-0.0.0.0:8000})..."
 systemctl daemon-reload
-systemctl enable gunicorn || true
-systemctl restart gunicorn || { echo "❌ gunicorn failed — check: journalctl -u gunicorn -n 50"; }
+systemctl enable uvicorn || true
+systemctl restart uvicorn || { echo "❌ uvicorn failed — check: journalctl -u uvicorn -n 50"; }
 sleep 2
-systemctl is-active gunicorn && echo "   ✔ gunicorn active" || echo "   ⚠ gunicorn NOT active"
+systemctl is-active uvicorn && echo "   ✔ uvicorn active" || echo "   ⚠ uvicorn NOT active"
 
 echo "[9/10] Configuring Nginx — HTTPS reverse proxy to gunicorn on :8000..."
 # Disable Apache if present from older installs (idempotent).
@@ -693,7 +629,7 @@ echo " 📄 Credentials: $CRED_FILE"
 echo "   (credentials not printed to stdout for safety)"
 echo
 echo " 🌐 Nginx (HTTPS)       : https://${IP_ADDR}/        (port 443)"
-echo " 🐍 Django app          : http://${IP_ADDR}:8000/    (gunicorn)"
+echo " 🚀 FastAPI app         : http://${IP_ADDR}:8000/    (uvicorn)"
 echo " 🔧 Django admin        : http://${IP_ADDR}:8000/admin/"
 echo
 echo " Timezone:"
@@ -702,7 +638,7 @@ echo "   mysql     : $(mysql -u root -p"${MYSQL_ROOT_PASS}" -N -e 'SELECT @@glob
 echo "   django    : Asia/Dhaka (USE_TZ=True)"
 echo
 echo " Service status:"
-systemctl is-active gunicorn  && echo "   gunicorn  : active" || echo "   gunicorn  : NOT ACTIVE"
+systemctl is-active uvicorn  && echo "   uvicorn   : active" || echo "   uvicorn   : NOT ACTIVE"
 systemctl is-active nginx      && echo "   nginx     : active" || echo "   nginx     : NOT ACTIVE"
 systemctl is-active freeradius&& echo "   freeradius: active" || echo "   freeradius: NOT ACTIVE"
 crontab -l 2>/dev/null | grep -q 'close_stale_sessions' && echo "   stale-cron: installed (every 15 min)" || echo "   stale-cron: NOT INSTALLED"

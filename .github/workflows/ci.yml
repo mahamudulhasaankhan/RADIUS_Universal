@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: app
+        working-directory: app_fastapi
     steps:
       - uses: actions/checkout@v4
 
@@ -17,14 +17,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: System deps (psycopg)
+      - name: System deps (psycopg/asyncpg)
         run: sudo apt-get update && sudo apt-get install -y libpq-dev pkg-config
 
       - name: Install requirements
         run: pip install -r requirements.txt
 
-      - name: Django system check
-        run: python manage.py check --deploy --fail-level ERROR
-
-      - name: Tests
-        run: python manage.py test --verbosity 2
+      - name: FastAPI tests
+        run: pytest -q

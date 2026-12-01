@@ -4,7 +4,11 @@ from pydantic import BaseModel, ConfigDict
 class RadUserBase(BaseModel):
     username: str
     is_active: bool = True
-    device_group: str | None = None
+    full_name: str = ""
+    email: str = ""
+    phone_number: str = ""
+    employee_id: str = ""
+    department: str = ""
 
 
 class RadUserCreate(RadUserBase):
