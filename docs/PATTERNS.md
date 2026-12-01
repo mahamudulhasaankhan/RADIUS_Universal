@@ -1,0 +1,47 @@
+# Project Patterns
+
+Ei file-e project-er coding/structure/workflow patterns document kora hobe, jate future AI/agent same pattern follow korte pare.
+
+## 1) Repository Structure
+
+```text
+.
+├── AGENTS.md
+├── README.md
+├── deploy.sh
+├── app/                  # Django source
+├── deploy/               # service/reference files
+├── docs/                 # structured memory: changelog, decisions, patterns, MCP setup
+├── freeradius/           # FreeRADIUS config overlay
+├── web/                  # Apache landing page
+└── .agents/
+    └── skills/
+        └── project-workflow/SKILL.md
+```
+
+## 2) Workflow Pattern (Mandatory)
+
+- Follow `.agents/skills/project-workflow/SKILL.md`.
+- Phases: **Analysis -> Planning (approval) -> Execution -> Verification**.
+- No assumptions. No unauthorized delete/change. No unnecessary features.
+
+## 3) Memory/Logging Pattern
+
+- **Change history**: `docs/CHANGELOG.md`
+- **Decisions/ADR**: `docs/DECISIONS.md`
+- **Patterns/standards**: `docs/PATTERNS.md`
+- **MCP setup guidance**: `docs/MCP_SETUP.md`
+
+Rule: Plan/change log/docs memory update kora jabe kono permission chara, kintu project code/structure change/delete er jonno explicit approval lagbe.
+
+## 4) Deploy Pattern
+
+- Main installer: `bash ./deploy.sh` (system-level, needs root/sudo).
+- Source-of-truth bundle folders: `app/`, `freeradius/`, `web/`, `deploy/`.
+- `deploy.sh` legacy tar fallback support kore, kintu default flow tar-free.
+
+## 5) Safety Pattern
+
+- Secrets/API keys docs/config-e hardcode kora jabe na.
+- Destructive actions (DB reset, delete, overwrite) explicit approval chara na.
+- Existing user changes unexpected hole stop kore user-er instruction nite hobe.

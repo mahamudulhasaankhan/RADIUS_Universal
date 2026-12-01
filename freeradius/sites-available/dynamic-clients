@@ -1,0 +1,27 @@
+# Dynamic RADIUS clients from MySQL
+
+client dynamic {
+    ipaddr = 0.0.0.0/0
+    dynamic_clients = dynamic_clients
+    lifetime = 5
+}
+
+server dynamic_clients {
+    authorize {
+        if ("%{sql:SELECT nasname FROM nas WHERE nasname = '%{Packet-Src-IP-Address}'}") {
+            update control {
+                &FreeRADIUS-Client-IP-Address = "%{Packet-Src-IP-Address}"
+                &FreeRADIUS-Client-Shortname = "%{Packet-Src-IP-Address}"
+                &FreeRADIUS-Client-Shortname = "%{Packet-Src-IP-Address}"
+                &FreeRADIUS-Client-Secret = "%{sql:SELECT secret FROM nas WHERE nasname = '%{Packet-Src-IP-Address}'}"
+                &FreeRADIUS-Client-NAS-Type = "%{sql:SELECT type FROM nas WHERE nasname = '%{Packet-Src-IP-Address}'}"
+                &FreeRADIUS-Client-Require-MA = no
+            }
+
+            ok
+        }
+        else {
+            reject
+        }
+    }
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=gunicorn daemon for radius_manager
+After=network.target
+
+[Service]
+User=root
+Group=root
+WorkingDirectory=/root/radius_manager
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
+Environment="DJANGO_SETTINGS_MODULE=radius_manager.settings"
+#ExecStart=/root/radius_manager/venv/bin/gunicorn --workers 3 --bind 0.0.0.0:8000 radius_manager.wsgi:application
+
+ExecStart=/usr/local/bin/gunicorn --workers 3 --bind 0.0.0.0:8000 radius_manager.wsgi:application
+
+[Install]
+WantedBy=multi-user.target
