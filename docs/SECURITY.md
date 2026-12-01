@@ -23,7 +23,7 @@ Ei script:
   `/root/deployment_credentials.txt` update kore
 - `gunicorn` + `freeradius` restart kore, `/healthz` check kore
 
-MySQL **root** password jodi purono fixed value (`REDACTED`) hoy, manually rotate korun:
+MySQL **root** password jodi purono hardcoded value hoy, manually rotate korun:
 
 ```bash
 sudo mysql
