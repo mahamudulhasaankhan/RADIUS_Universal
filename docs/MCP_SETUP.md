@@ -62,11 +62,11 @@ Example:
   "mcpServers": {
     "filesystem": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/absolute/path/to/deploy-v4-Done"]
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/absolute/path/to/RADIUS_Universal"]
     },
     "git": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-git", "--repository", "/absolute/path/to/deploy-v4-Done"]
+      "args": ["-y", "@modelcontextprotocol/server-git", "--repository", "/absolute/path/to/RADIUS_Universal"]
     },
     "memory": {
       "command": "npx",

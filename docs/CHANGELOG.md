@@ -51,6 +51,21 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 - Verification:
   - File structure, references, and git status verify kora hobe.
 
+### 2026-12-01 - Rename project folder and git remote
+- Type: Plan/Change
+- Status: Done
+- Summary:
+  - Local folder rename: `/home/pr0xy/deploy-v4-Done` -> `/home/pr0xy/RADIUS_Universal`.
+  - Git remote `origin` URL update: `https://github.com/mahamudulhasaankhan/RADIUS_Universal.git`.
+  - Documentation example paths update kora hoyeche.
+- Files:
+  - `README.md`
+  - `docs/MCP_SETUP.md`
+  - `docs/CHANGELOG.md`
+  - Git local config (`origin` remote URL)
+- Verification:
+  - `git remote -v`, folder existence, and `deploy-v4-Done` reference check.
+
 ### 2026-12-01 - Add git-auto-commit skill
 - Type: Plan/Change
 - Status: Done

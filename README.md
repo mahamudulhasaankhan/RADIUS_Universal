@@ -19,7 +19,7 @@ This folder is a plain-file deploy bundle (no `*.tar` required).
 ## Install
 
 ```bash
-cd /path/to/deploy-v4-Done
+cd /path/to/RADIUS_Universal
 sudo bash ./deploy.sh
 ```
 
