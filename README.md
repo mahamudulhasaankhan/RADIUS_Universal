@@ -76,6 +76,7 @@ Secret rotation, git-history purge, TLS, firewall steps: `docs/SECURITY.md`
 - App-level: Django admin → **Site Settings** → `Allowed IPs` (comma-separated IPs/CIDRs, blank = allow all). Immediate effect, no restart.
 - CLI (no admin needed): `python manage.py set_allowed_ips 10.0.0.5 192.168.1.0/24` (or `--clear`).
 - OS-level (UFW, root): `sudo python manage.py sync_firewall` (dry-run) then `sudo python manage.py sync_firewall --apply`. SSH (port 22) is always allowed first to avoid lockout; if `allowed_ips` is blank, ports 80/443 stay open to all.
+- Auto-apply: Site Settings save hole Django post_save signal diye `sudo sync_firewall --apply` chalano hoy (sudoers rule lagbe, niche deya). Admin-e "Apply firewall (UFW)" action button-ew ache.
 
 ## Rerun / Reset
 

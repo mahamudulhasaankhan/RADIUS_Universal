@@ -96,13 +96,32 @@ class RadUserAdminForm(forms.ModelForm):
 
 @admin.register(SiteSettings)
 class SiteSettingsAdmin(admin.ModelAdmin):
-    list_display = ('site_name', 'default_permission_level', 'session_idle_minutes', 'maintenance_mode', 'updated_at')
+    list_display = ('site_name', 'default_permission_level', 'session_idle_minutes', 'maintenance_mode', 'allowed_ips', 'updated_at')
+    actions = ['apply_firewall']
 
     def has_add_permission(self, request):
         return not SiteSettings.objects.exists()
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    @admin.action(description='Apply firewall (UFW) from allowed_ips now')
+    def apply_firewall(self, request, queryset):
+        import shutil, subprocess, sys
+        from django.conf import settings
+        python = shutil.which('python3') or sys.executable
+        manage_py = str(settings.BASE_DIR / 'manage.py')
+        try:
+            result = subprocess.run(
+                ['sudo', python, manage_py, 'sync_firewall', '--apply'],
+                capture_output=True, text=True, timeout=60,
+            )
+            if result.returncode == 0:
+                self.message_user(request, 'Firewall applied.', level=messages.SUCCESS)
+            else:
+                self.message_user(request, f'Firewall failed: {result.stderr.strip()[:200]}', level=messages.ERROR)
+        except Exception as exc:
+            self.message_user(request, f'Firewall sync error: {exc}', level=messages.ERROR)
 
 
 @admin.register(RadUser)
