@@ -1,0 +1,14 @@
+# MAC authentication policy (disabled by default).
+# Enable by: ln -s ../policy.d/mac-auth /etc/freeradius/3.0/policy.d/mac-auth
+# and include in the default site's authorize section.
+
+mac_auth {
+    if (&Calling-Station-Id) {
+        # Allow only MACs present in callingstationid table.
+        # The sql module already handles this via authorize checks.
+        ok
+    }
+    else {
+        reject
+    }
+}

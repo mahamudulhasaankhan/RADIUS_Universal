@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean
+from sqlalchemy import Column, Integer, BigInteger, String, Boolean
 
 from app.database import Base
 
@@ -12,6 +12,27 @@ class RadUser(Base):
     password = Column(String(128), nullable=False)  # NT hash
     is_active = Column(Boolean, default=True)
     device_group = Column(String(64), nullable=True)
+
+
+class RadAcct(Base):
+    __tablename__ = "radacct"
+    __table_args__ = {"extend_existing": True}
+
+    radacctid = Column(BigInteger, primary_key=True)
+    username = Column(String(64), nullable=True, index=True)
+    acctinputoctets = Column(BigInteger, default=0)
+    acctoutputoctets = Column(BigInteger, default=0)
+
+
+class RadCheck(Base):
+    __tablename__ = "radcheck"
+    __table_args__ = {"extend_existing": True}
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(64), nullable=False, index=True)
+    attribute = Column(String(64), nullable=False)
+    op = Column(String(2), default=":=")
+    value = Column(String(253), nullable=False)
 
 
 class Nas(Base):

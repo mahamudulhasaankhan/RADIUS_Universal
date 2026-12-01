@@ -18,6 +18,20 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-01 - Complete live cutover + FastAPI parity scaffold
+- Type: Change
+- Status: Done
+- Summary:
+  - Live MySQL → PostgreSQL cutover completed (data migrated, FreeRADIUS + Django on Postgres).
+  - MySQL service stopped + disabled; backup retained.
+  - FastAPI scaffold extended: NT-hash util, /api/auth/verify, /api/reports/top-users, RadCheck/RadAcct models.
+  - Alembic initialized (env.py wired to Base.metadata).
+  - EAP-TLS / MAC auth documented (docs/FREERADIUS_FEATURES.md + policy.d/mac-auth).
+- Files:
+  - `app_fastapi/` (utils, routers, models, alembic)
+  - `docs/FREERADIUS_FEATURES.md`, `freeradius/policy.d/mac-auth`
+  - `docs/CHANGELOG.md`
+
 ### 2026-12-01 - Migrate data plane to PostgreSQL + FastAPI scaffold
 - Type: Change
 - Status: In Progress
