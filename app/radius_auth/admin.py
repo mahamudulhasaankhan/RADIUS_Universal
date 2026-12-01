@@ -122,8 +122,8 @@ class SiteSettingsAdmin(admin.ModelAdmin):
 
     @admin.display(description='Firewall / port status')
     def firewall_status_link(self, obj):
-        from django.utils.html import format_html
-        return format_html('<a href="/firewall-status/" target="_blank">Open firewall & port status →</a>')
+        from django.utils.safestring import mark_safe
+        return mark_safe('<a href="/firewall-status/" target="_blank">Open firewall & port status →</a>')
 
     @admin.action(description='Apply firewall (UFW) from allowed_ips now')
     def apply_firewall(self, request, queryset):
