@@ -28,6 +28,8 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
   - `/healthz` catch-all redirect fix — `path('healthz')` + `path('healthz/')` duitai kaj kore.
   - FreeRADIUS auth end-to-end verify: PAP/MSCHAP `Access-Accept`, wrong password + `is_active=0` reject.
   - Firewall (`harden.sh`) user request onujayi akhon enable kora hoyni.
+  - Gunicorn control socket `HOME=/run/gunicorn` + `RuntimeDirectory` diye fix (age `/var/www/.gunicorn` permission error dicchilo).
+  - Self-signed cert-e `basicConstraints=CA:FALSE` + Apache global `ServerName` — SSL warning-free.
 - Files:
   - `app/radius_manager/urls.py`
   - `README.md`

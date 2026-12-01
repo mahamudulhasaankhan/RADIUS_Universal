@@ -658,6 +658,11 @@ User=www-data
 Group=www-data
 WorkingDirectory=${PROJECT_ROOT}
 EnvironmentFile=${PROJECT_ROOT}/.env
+# gunicorn's control socket lives under $HOME; without this it tries /var/www
+# (not writable by www-data) and logs "Control server error: Permission denied".
+RuntimeDirectory=gunicorn
+RuntimeDirectoryMode=0750
+Environment=HOME=/run/gunicorn
 ExecStart=${PROJECT_ROOT}/venv/bin/gunicorn ${WSGI_MODULE}:application --workers ${GUNICORN_WORKERS:-3} --bind ${GUNICORN_BIND:-0.0.0.0:8000} --worker-class=gevent
 
 [Install]
@@ -703,6 +708,10 @@ cat >/etc/apache2/sites-available/radius.conf <<'EOF3'
 EOF3
 
 a2ensite radius >/dev/null 2>&1
+# Suppress "Could not reliably determine the server's FQDN" (Apache uses
+# 127.0.1.1 from /etc/hosts otherwise, which also confused NAS-IP checks).
+echo "ServerName ${HOST_NAME}" >/etc/apache2/conf-available/radius-servername.conf
+a2enconf radius-servername >/dev/null 2>&1 || true
 systemctl restart apache2 || { echo "❌ apache failed — check: journalctl -u apache2 -n 50"; }
 sleep 1
 systemctl is-active apache2 && echo "   ✔ apache active" || echo "   ⚠ apache NOT active"

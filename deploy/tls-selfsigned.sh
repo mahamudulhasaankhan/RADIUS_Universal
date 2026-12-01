@@ -39,6 +39,7 @@ openssl req -x509 -nodes -newkey rsa:4096 -days "$DAYS" \
   -keyout "$CERT_DIR/key.pem" -out "$CERT_DIR/cert.pem" \
   -subj "/CN=${PRIMARY_IP}" \
   -addext "subjectAltName=${SAN}" \
+  -addext "basicConstraints=critical,CA:FALSE" \
   -addext "keyUsage=critical,digitalSignature,keyEncipherment" \
   -addext "extendedKeyUsage=serverAuth" >/dev/null 2>&1
 chown root:www-data "$CERT_DIR/key.pem" "$CERT_DIR/cert.pem"
@@ -48,9 +49,9 @@ echo "   ✔ $CERT_DIR/cert.pem (SAN: $SAN)"
 
 echo "== 2/5 Apache TLS vhost"
 a2enmod ssl proxy proxy_http headers >/dev/null 2>&1
-cat >/etc/apache2/sites-available/radius-ssl.conf <<'EOF'
+cat >/etc/apache2/sites-available/radius-ssl.conf <<EOF
 <VirtualHost *:443>
-    ServerName _default_
+    ServerName ${PRIMARY_IP}
     SSLEngine on
     SSLCertificateFile /etc/ssl/radius-manager/cert.pem
     SSLCertificateKeyFile /etc/ssl/radius-manager/key.pem
@@ -62,8 +63,8 @@ cat >/etc/apache2/sites-available/radius-ssl.conf <<'EOF'
     ProxyPass / http://127.0.0.1:8000/
     ProxyPassReverse / http://127.0.0.1:8000/
 
-    ErrorLog  ${APACHE_LOG_DIR}/radius-ssl-error.log
-    CustomLog ${APACHE_LOG_DIR}/radius-ssl-access.log combined
+    ErrorLog  ${APACHE_LOG_DIR:-/var/log/apache2}/radius-ssl-error.log
+    CustomLog ${APACHE_LOG_DIR:-/var/log/apache2}/radius-ssl-access.log combined
 </VirtualHost>
 EOF
 a2ensite radius-ssl >/dev/null 2>&1
