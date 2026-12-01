@@ -47,10 +47,10 @@ fi
 echo "== 1/4 pre-deploy backup -> $BACKUP_DIR"
 install -d -m 700 "$BACKUP_DIR"
 if [[ -n "$ROOT_PASS" ]]; then
-  mysqldump -u root -p"$ROOT_PASS" --single-transaction --routines --triggers radius \
+  MYSQL_PWD="$ROOT_PASS" mysqldump -u root --single-transaction --no-tablespaces --routines --triggers radius \
     | gzip -9 > "$BACKUP_DIR/radius.sql.gz"
 else
-  mysqldump -u root -p --single-transaction --routines --triggers radius \
+  mysqldump -u root -p --single-transaction --no-tablespaces --routines --triggers radius \
     | gzip -9 > "$BACKUP_DIR/radius.sql.gz"
 fi
 tar -czf "$BACKUP_DIR/config.tar.gz" \

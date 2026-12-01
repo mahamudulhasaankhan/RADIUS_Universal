@@ -22,11 +22,10 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 chmod 700 "$WORK"
 
-mysqldump --single-transaction --routines --triggers \
+MYSQL_PWD="${DJANGO_DB_PASSWORD:?}" mysqldump --single-transaction --no-tablespaces --routines --triggers \
   -h "${DJANGO_DB_HOST:-localhost}" \
   -P "${DJANGO_DB_PORT:-3306}" \
   -u "${DJANGO_DB_USER:?}" \
-  -p"${DJANGO_DB_PASSWORD:?}" \
   "${DJANGO_DB_NAME:?}" | gzip -9 > "$WORK/radius.sql.gz"
 
 CONFIG_PATHS=(
