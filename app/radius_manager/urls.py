@@ -21,7 +21,8 @@ import radius_auth.views as views
 import radius_auth.firewall_views as firewall_views
 
 urlpatterns = [
-    path('', RedirectView.as_view(url='/admin/', permanent=False)),
+    # Login page renders directly at / — no redirect, URL stays on the IP.
+    path('', admin.site.login, name='home'),
     # Both forms work: probes usually call /healthz, Django default is /healthz/.
     path('healthz', views.healthz, name='healthz'),
     path('healthz/', views.healthz, name='healthz-slash'),
