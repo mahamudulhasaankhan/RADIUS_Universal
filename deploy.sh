@@ -685,22 +685,9 @@ cp "$INDEX_HTML" /var/www/html/403.html
 cat >/etc/apache2/sites-available/radius.conf <<'EOF3'
 <VirtualHost *:80>
     ServerName _default_
-    DocumentRoot /var/www/html
-
-    ErrorDocument 403 /index.html
-    ErrorDocument 404 /index.html
-
-    <Directory /var/www/html>
-        Options -Indexes +FollowSymLinks
-        AllowOverride None
-        Require all granted
-        DirectoryIndex index.html
-    </Directory>
-
+    # All HTTP traffic is upgraded to HTTPS (portal is TLS-only now).
     RewriteEngine On
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteRule ^ /index.html [L]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
     ErrorLog  ${APACHE_LOG_DIR}/radius-error.log
     CustomLog ${APACHE_LOG_DIR}/radius-access.log combined
