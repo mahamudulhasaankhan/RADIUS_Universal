@@ -98,12 +98,18 @@ class RadUserAdminForm(forms.ModelForm):
 class SiteSettingsAdmin(admin.ModelAdmin):
     list_display = ('site_name', 'default_permission_level', 'session_idle_minutes', 'maintenance_mode', 'allowed_ips', 'updated_at')
     actions = ['apply_firewall']
+    readonly_fields = ('firewall_status_link', 'updated_at')
 
     def has_add_permission(self, request):
         return not SiteSettings.objects.exists()
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    @admin.display(description='Firewall / port status')
+    def firewall_status_link(self, obj):
+        from django.utils.html import format_html
+        return format_html('<a href="/admin/firewall-status/" target="_blank">Open firewall & port status →</a>')
 
     @admin.action(description='Apply firewall (UFW) from allowed_ips now')
     def apply_firewall(self, request, queryset):
