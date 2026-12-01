@@ -16,6 +16,9 @@ set -euo pipefail
 
 [[ "${EUID}" -eq 0 ]] || { echo "must run as root"; exit 1; }
 
+ASSUME_YES=0
+[[ "${1:-}" == "--yes" ]] && ASSUME_YES=1
+
 PROJECT_ROOT="${PROJECT_ROOT:-/opt/radius_manager}"
 ENV_FILE="${ENV_FILE:-$PROJECT_ROOT/.env}"
 CRED_FILE="${CRED_FILE:-/root/deployment_credentials.txt}"
@@ -38,11 +41,25 @@ echo "About to rotate:"
 echo "  - Django SECRET_KEY"
 echo "  - MySQL password for '${DJANGO_DB_USER}'"
 echo "Services gunicorn + freeradius will be restarted."
-read -r -p "Continue? [y/N] " reply
-[[ "${reply,,}" == "y" ]] || { echo "aborted"; exit 1; }
+if [[ "$ASSUME_YES" -ne 1 ]]; then
+  read -r -p "Continue? [y/N] " reply
+  [[ "${reply,,}" == "y" ]] || { echo "aborted"; exit 1; }
+fi
 
-echo "Rotating MySQL password (enter MySQL root password when prompted)..."
-mysql -u root -p <<SQL
+ROOT_PASS="${MYSQL_ROOT_PASS:-}"
+if [[ -z "$ROOT_PASS" && -f "$CRED_FILE" ]]; then
+  ROOT_PASS="$(awk -F': *' '/^\[MySQL root\]/{f=1; next} /^\[/{f=0} f && /^password/{print $2; exit}' "$CRED_FILE")"
+fi
+
+if [[ -n "$ROOT_PASS" ]]; then
+  MYSQL_AUTH=(-u root -p"$ROOT_PASS")
+else
+  echo "MySQL root password prompt:"
+  MYSQL_AUTH=(-u root -p)
+fi
+
+echo "Rotating MySQL password..."
+mysql "${MYSQL_AUTH[@]}" <<SQL
 ALTER USER '${DJANGO_DB_USER}'@'localhost' IDENTIFIED BY '${NEW_DB_PASS}';
 FLUSH PRIVILEGES;
 SQL

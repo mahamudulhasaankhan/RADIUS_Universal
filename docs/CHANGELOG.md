@@ -110,7 +110,7 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
   - `freeradius/mods-available/sql`: real password placeholder + `read_clients = yes`; `mods-enabled/sql` absolute symlink → relative.
   - Admin: password field masked (`PasswordInput`), new-user password required; username rename cascade child tables.
   - `/healthz/` endpoint, smoke tests, pinned Django, CI workflow.
-  - `deploy/backup.sh`, `deploy/rotate-secrets.sh`, `deploy/harden.sh`, `docs/SECURITY.md`, `docs/ROADMAP.md`.
+  - `deploy/backup.sh`, `deploy/rotate-secrets.sh`, `deploy/harden.sh`, `deploy/apply-live.sh`, `docs/SECURITY.md`, `docs/ROADMAP.md`.
 - Files:
   - `app/radius_manager/settings.py`, `app/radius_auth/{admin,models,views,tests}.py`, `app/radius_manager/urls.py`
   - `app/requirements.txt`, `app/.env.example`
