@@ -21,14 +21,15 @@ import radius_auth.views as views
 import radius_auth.firewall_views as firewall_views
 
 urlpatterns = [
-    # Login page renders directly at / — no redirect, URL stays on the IP.
-    path('', admin.site.login, name='home'),
-    # Both forms work: probes usually call /healthz, Django default is /healthz/.
+    # Specific paths first so they take precedence over the admin catch-all.
     path('healthz', views.healthz, name='healthz'),
     path('healthz/', views.healthz, name='healthz-slash'),
-    path('admin/firewall-status/', firewall_views.firewall_status, name='firewall_status'),
-    path('admin/', admin.site.urls),
-
-    # Catch-all — any unmatched URL redirects to admin
-    re_path(r'^.*$', RedirectView.as_view(url='/admin/', permanent=False)),
+    path('firewall-status/', firewall_views.firewall_status, name='firewall_status'),
+    # Legacy /admin/ links redirect to root (admin is mounted at / now).
+    re_path(r'^admin/(?P<path>.*)$', RedirectView.as_view(url='/%(path)s', permanent=False)),
+    path('admin/', RedirectView.as_view(url='/', permanent=False)),
+    # Login renders directly at / (no redirect, URL stays on /).
+    path('', admin.site.login, name='home'),
+    # Admin mounted at root: no /admin/ prefix anywhere.
+    path('', admin.site.urls),
 ]
