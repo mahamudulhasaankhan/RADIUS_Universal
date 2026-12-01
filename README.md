@@ -14,6 +14,7 @@ This folder is a plain-file deploy bundle (no `*.tar` required).
 - `web/index.html` - Apache landing/403 page
 - `deploy/` - service/reference files + operational scripts
   - `apply-live.sh` - one-shot: backup → deploy → rotate → harden
+  - `tls-selfsigned.sh` - self-signed HTTPS (:443) + gunicorn localhost bind
   - `backup.sh` - DB/config backup (installed as `/usr/local/sbin/radius-manager-backup`)
   - `rotate-secrets.sh` - rotate SECRET_KEY + MySQL app password
   - `harden.sh` - UFW + fail2ban

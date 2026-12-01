@@ -18,10 +18,12 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 ASSUME_YES=0
 DO_HARDEN=1
+DO_TLS=0
 for arg in "$@"; do
   case "$arg" in
     --yes) ASSUME_YES=1 ;;
     --skip-harden) DO_HARDEN=0 ;;
+    --tls) DO_TLS=1 ;;
     *) echo "unknown option: $arg"; exit 1 ;;
   esac
 done
@@ -68,6 +70,15 @@ echo "== 3/4 rotate secrets"
 ROTATE_ARGS=()
 [[ "$ASSUME_YES" -eq 1 ]] && ROTATE_ARGS+=(--yes)
 MYSQL_ROOT_PASS="$ROOT_PASS" bash "$REPO_DIR/deploy/rotate-secrets.sh" "${ROTATE_ARGS[@]}"
+
+if [[ "$DO_TLS" -eq 1 ]]; then
+  if confirm "Enable self-signed HTTPS on :443 now? (gunicorn -> 127.0.0.1)"; then
+    echo "== TLS"
+    bash "$REPO_DIR/deploy/tls-selfsigned.sh"
+  else
+    echo "   skipped TLS"
+  fi
+fi
 
 if [[ "$DO_HARDEN" -eq 1 ]]; then
   if confirm "Enable UFW + fail2ban now? (SSH port 22 dhora hoy)"; then

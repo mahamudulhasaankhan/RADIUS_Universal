@@ -26,10 +26,15 @@ ufw default deny incoming
 ufw default allow outgoing
 ufw allow "${SSH_PORT}/tcp" comment 'ssh'
 ufw allow 80/tcp comment 'http landing'
+ufw allow 443/tcp comment 'https portal'
 
-for cidr in "${LAN_CIDRS[@]}"; do
-  ufw allow from "$cidr" to any port "$PORTAL_PORT" proto tcp comment 'radius portal (LAN)'
-done
+# Keep :8000 LAN-only only while TLS is NOT enabled (gunicorn binds 127.0.0.1
+# when deploy/tls-selfsigned.sh has run, so the rule would be useless anyway).
+if [[ ! -f /etc/apache2/sites-enabled/radius-ssl.conf ]]; then
+  for cidr in "${LAN_CIDRS[@]}"; do
+    ufw allow from "$cidr" to any port "$PORTAL_PORT" proto tcp comment 'radius portal (LAN)'
+  done
+fi
 
 ufw --force enable
 ufw status verbose
