@@ -18,6 +18,26 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-01 - Fix MCP servers failing with NotFound (npx/uvx)
+- Type: Change
+- Status: Done
+- Summary:
+  - Root cause 1: Node.js/npm/npx install kora chilo na, tai `ChildProcess.spawn (npx ...)` ENOENT/NotFound dicchilo — filesystem, git, memory teeni-i fail korchilo.
+  - Root cause 2: `@modelcontextprotocol/server-git` npm-e exist kore na (404). Official git server Python-e: `mcp-server-git` (PyPI).
+  - Node.js v26.14.0 LTS + `uv` user-local (`~/.local/bin`) install kora hoyeche.
+  - `opencode.jsonc`/`.mcp.json`-e git server `uvx mcp-server-git --repository .`-e switch kora hoyeche.
+  - Background service shell PATH inherit kore na, tai `opencode service set env PATH` diye `~/.local/bin` add kora hoyeche.
+- Files:
+  - `opencode.jsonc`
+  - `.mcp.json`
+  - `docs/MCP_SETUP.md`
+  - `docs/CHANGELOG.md`
+- Verification:
+  - `opencode mcp list` -> filesystem connected, git connected (14 tools), memory connected.
+  - `git_log` MCP tool diye commit history read kora geche.
+  - Log-e `mcp connect failed` ar nei; `mcp connected server=git tools=14`.
+
+
 ### 2026-12-01 - Add project worklog
 - Type: Plan/Change
 - Status: Done

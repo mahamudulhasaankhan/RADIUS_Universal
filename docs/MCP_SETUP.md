@@ -16,6 +16,18 @@ Ei guide-ta project-er jonno practical MCP memory/context setup. Sob AI client e
 
 > Exact package names/commands client onujayi vary korte pare. Nicher config gulo baseline; apnar local client-e verify kore adapt korun.
 
+## Prerequisites
+
+- **Filesystem / Memory MCP** (npm): Node.js + `npx` PATH-e thakte hobe.
+- **Git MCP**: npm-e `@modelcontextprotocol/server-git` package **nei**. Official server-ta Python (`mcp-server-git`), tai `uv`/`uvx` lagbe.
+  - `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- OpenCode background service shell env inherit kore na. Binary `~/.local/bin`-e install korle service-ke PATH din:
+  ```sh
+  opencode service set env PATH "$HOME/.local/bin:$PATH"
+  opencode service start
+  ```
+
+
 ## Project Config Files (included)
 
 - `opencode.jsonc` - OpenCode MCP config baseline.
@@ -36,7 +48,7 @@ Project root-e `opencode.jsonc` add kora ache. OpenCode config load korle eta us
       },
       "git": {
         "type": "local",
-        "command": ["npx", "-y", "@modelcontextprotocol/server-git", "--repository", "."]
+        "command": ["uvx", "mcp-server-git", "--repository", "."]
       },
       "memory": {
         "type": "local",
@@ -65,8 +77,8 @@ Example:
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "/absolute/path/to/RADIUS_Universal"]
     },
     "git": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-git", "--repository", "/absolute/path/to/RADIUS_Universal"]
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "/absolute/path/to/RADIUS_Universal"]
     },
     "memory": {
       "command": "npx",
