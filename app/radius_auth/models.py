@@ -76,7 +76,13 @@ class SiteSettings(models.Model):
     allowed_ips = models.TextField(
         blank=True,
         default="",
-        help_text="Comma-separated IPs/CIDRs allowed to access the portal. Blank = allow all.",
+        verbose_name="Portal allowed IPs",
+        help_text=(
+            "Comma-separated IPs/CIDRs allowed to access THIS admin portal "
+            "(Django Site Settings). Blank = allow all. "
+            "NOTE: this is NOT RADIUS user access — that is controlled by "
+            "NasPermission / CallingStationId."
+        ),
     )
     updated_at = models.DateTimeField(auto_now=True)
 
