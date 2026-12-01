@@ -61,6 +61,9 @@ tar -czf "$BACKUP_DIR/config.tar.gz" \
 chmod 600 "$BACKUP_DIR"/*.gz
 echo "   ✔ backup saved"
 
+echo "== 1.5/4 importing existing clients.conf NAS entries into SQL"
+bash "$REPO_DIR/deploy/import-clients.sh" || echo "   ⚠ client import failed — NAS devices may need manual re-add"
+
 confirm "Apply deploy.sh now? Services restart korbe (few seconds downtime)." || exit 1
 echo "== 2/4 deploy"
 bash "$REPO_DIR/deploy.sh"

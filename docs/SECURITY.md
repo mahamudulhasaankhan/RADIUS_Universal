@@ -108,6 +108,9 @@ RFC1918 LAN range theke allow, fail2ban install kore.
 
 - `mods-available/sql`-e `read_clients = yes` — NAS list Django `nas` table theke
   ashe; NAS add/edit korle FreeRADIUS restart lagbe (`systemctl restart freeradius`)
+- Age theke `clients.conf`-e NAS thakle deploy-er age import korun:
+  `sudo bash deploy/import-clients.sh` (CIDR/range block support kore na —
+  single IP-e vag korte hobe)
 - FreeRADIUS **3.2.x** (3.0 EOL); repo symlink relative, deploy.sh version
   directory auto-detect kore
 - `security.require_message_authenticator` default `auto` rakhen (BlastRADIUS)

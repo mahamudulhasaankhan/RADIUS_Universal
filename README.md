@@ -13,7 +13,8 @@ This folder is a plain-file deploy bundle (no `*.tar` required).
 - `freeradius/` - FreeRADIUS config overlay (auto-detected config dir: `/etc/freeradius/3.0`, `3.2`, ...)
 - `web/index.html` - Apache landing/403 page
 - `deploy/` - service/reference files + operational scripts
-  - `apply-live.sh` - one-shot: backup → deploy → rotate → harden
+  - `apply-live.sh` - one-shot: backup → import clients → deploy → rotate → harden
+  - `import-clients.sh` - existing `clients.conf` NAS entries → `nas` SQL table
   - `tls-selfsigned.sh` - self-signed HTTPS (:443) + gunicorn localhost bind
   - `backup.sh` - DB/config backup (installed as `/usr/local/sbin/radius-manager-backup`)
   - `rotate-secrets.sh` - rotate SECRET_KEY + MySQL app password
