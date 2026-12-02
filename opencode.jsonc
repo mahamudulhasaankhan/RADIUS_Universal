@@ -18,7 +18,8 @@
           "mcp-server-git",
           "--repository",
           "."
-        ]
+        ],
+        "protocol": "legacy"
       },
       "memory": {
         "type": "local",

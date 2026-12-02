@@ -48,7 +48,8 @@ Project root-e `opencode.jsonc` add kora ache. OpenCode config load korle eta us
       },
       "git": {
         "type": "local",
-        "command": ["uvx", "mcp-server-git", "--repository", "."]
+        "command": ["uvx", "mcp-server-git", "--repository", "."],
+        "protocol": "legacy"
       },
       "memory": {
         "type": "local",
@@ -58,6 +59,8 @@ Project root-e `opencode.jsonc` add kora ache. OpenCode config load korle eta us
   }
 }
 ```
+
+> Git server-e `protocol: "legacy"` rakha hoyeche. `mcp-server-git` `initialize`-e `2026-07-28` revision accept kore na (server max `2025-11-25`); OpenCode default `auto` probe ei revision-ta select korle handshake fail kore. `legacy` set korle classic `initialize` use hoy — eta server accept kore. Onno client ei field support na korle omit korte hobe.
 
 ## 2) Claude Desktop / Claude Code compatible MCP
 
