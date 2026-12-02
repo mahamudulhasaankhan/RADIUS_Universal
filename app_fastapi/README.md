@@ -1,6 +1,8 @@
 # FastAPI application
 
-This is the active management app. The primary browser UI is a custom Jinja2 interface at `/` with session login at `/login`, styled to follow the former RADIUS Manager layout. Pages are currently a **read-only preview**. SQLAdmin remains temporarily mounted at `/sqladmin` as a fallback while the custom UI is reviewed. JSON endpoints are under `/api/` and use HTTP Basic credentials from `ADMIN_USER` / `ADMIN_PASS`. Use HTTPS for all non-local access.
+This is the active management app. The primary browser UI is a custom Jinja2 interface at `/` with session login at `/login`, styled to follow the former RADIUS Manager layout. It supports add/edit/delete for managed users, NAS devices, device groups, NAS permissions, Calling Station IDs, site settings, and permission profiles. Accounting and active sessions are read-only. User credentials are stored as NT hashes and synchronized to FreeRADIUS `radcheck`; disabled managed users are excluded from authentication.
+
+JSON endpoints are under `/api/` and use HTTP Basic credentials from `ADMIN_USER` / `ADMIN_PASS`. Use HTTPS for all non-local access.
 
 ## Local development
 ```bash

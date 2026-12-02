@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel form-panel">
+  <div class="panel-head"><div><h2>{{ form_title }}</h2><p>{{ form_help or "Save changes to the management database." }}</p></div></div>
+  {% if error %}<div class="error-box form-error">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ action }}" class="entity-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for field in fields %}
+      <div class="form-field {% if field.wide %}wide{% endif %}">
+        <label for="f-{{ field.name }}">{{ field.label }}{% if field.required %}<span class="required"> *</span>{% endif %}</label>
+        {% if field.type == "textarea" %}
+          <textarea id="f-{{ field.name }}" name="{{ field.name }}" rows="{{ field.rows or 4 }}" {% if field.required %}required{% endif %}>{{ field.value or "" }}</textarea>
+        {% elif field.type == "select" %}
+          <select id="f-{{ field.name }}" name="{{ field.name }}" {% if field.required %}required{% endif %}>
+            {% if not field.required %}<option value="">— None —</option>{% endif %}
+            {% for option in field.options %}<option value="{{ option.value }}" {% if option.value|string == field.value|string %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
+          </select>
+        {% elif field.type == "multiselect" %}
+          <select id="f-{{ field.name }}" name="{{ field.name }}" multiple size="{{ field.size or 5 }}">
+            {% for option in field.options %}<option value="{{ option.value }}" {% if option.value in field.selected %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
+          </select>
+        {% elif field.type == "checkbox" %}
+          <label class="checkbox-label"><input id="f-{{ field.name }}" name="{{ field.name }}" type="checkbox" value="1" {% if field.value %}checked{% endif %}> {{ field.checkbox_label or "Enabled" }}</label>
+        {% else %}
+          <input id="f-{{ field.name }}" name="{{ field.name }}" type="{{ field.type or 'text' }}" value="{{ field.value or '' }}" {% if field.required %}required{% endif %} {% if field.autocomplete %}autocomplete="{{ field.autocomplete }}"{% endif %} {% if field.placeholder %}placeholder="{{ field.placeholder }}"{% endif %}>
+        {% endif %}
+        {% if field.help %}<small>{{ field.help }}</small>{% endif %}
+      </div>
+    {% endfor %}
+    <div class="form-actions"><a class="secondary-button" href="{{ cancel_url }}">Cancel</a><button type="submit" class="primary-button">{{ submit_label or "Save" }}</button></div>
+  </form>
+</section>
+{% endblock %}

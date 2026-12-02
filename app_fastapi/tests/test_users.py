@@ -27,3 +27,11 @@ def test_auth_verify_uses_nt_hash():
     bad = client.post("/api/auth/verify", auth=("test-admin", "test-password"), json={"username": "verify-me", "password": "wrong"})
     assert good.status_code == 200 and good.json()["ok"] is True
     assert bad.status_code == 200 and bad.json()["ok"] is False
+
+
+def test_inactive_managed_user_cannot_verify():
+    client = TestClient(app)
+    client.post("/api/users", auth=("test-admin", "test-password"), json={"username": "disabled-user", "password": "RadiusPass123", "is_active": False})
+    result = client.post("/api/auth/verify", auth=("test-admin", "test-password"), json={"username": "disabled-user", "password": "RadiusPass123"})
+    assert result.status_code == 200
+    assert result.json()["ok"] is False

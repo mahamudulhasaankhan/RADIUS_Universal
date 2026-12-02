@@ -1,11 +1,30 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="panel list-panel">
-  <div class="panel-head"><div><h2>{{ title }}</h2><p>{{ rows|length }} record{% if rows|length != 1 %}s{% endif %} shown</p></div><div class="table-tools"><input type="search" placeholder="Filter visible rows…" aria-label="Filter rows" oninput="filterRows(this)"></div></div>
+  <div class="panel-head">
+    <div><h2>{{ title }}</h2><p>{{ rows|length }} record{% if rows|length != 1 %}s{% endif %} shown</p></div>
+    <div class="table-tools">
+      <input type="search" placeholder="Filter visible rows…" aria-label="Filter rows" oninput="filterRows(this)">
+      {% if new_href %}<a class="primary-button compact" href="{{ new_href }}">＋ Add</a>{% endif %}
+    </div>
+  </div>
   {% if rows %}
-  <div class="table-wrap"><table id="records"><thead><tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}</tr></thead><tbody>
-  {% for row in rows %}<tr>{% for key, label in columns %}<td>{% set value = row.get(key) %}{% if value is none or value == "" %}<span class="muted">—</span>{% elif key == "status" %}<span class="status {% if value|lower == 'active' or value|lower == 'online' %}good{% else %}neutral{% endif %}">{{ value }}</span>{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
-  </tbody></table></div>
+  <div class="table-wrap"><table id="records">
+    <thead><tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}{% if actions %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for row in rows %}<tr>
+      {% for key, label in columns %}
+      <td>
+        {% set value = row.get(key) %}
+        {% if value is none or value == "" %}<span class="muted">—</span>
+        {% elif key == "status" %}<span class="status {% if value|lower == 'active' or value|lower == 'online' %}good{% else %}neutral{% endif %}">{{ value }}</span>
+        {% else %}{{ value }}{% endif %}
+      </td>
+      {% endfor %}
+      {% if actions %}<td class="row-actions"><a class="edit-link" href="{{ row.edit_href }}">Edit</a><form method="post" action="{{ row.delete_href }}" onsubmit="return confirm('Delete this record?');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="delete-link" type="submit">Delete</button></form></td>{% endif %}
+    </tr>{% endfor %}
+    </tbody>
+  </table></div>
   {% else %}<div class="empty">No records to display.</div>{% endif %}
 </section>
 <script>

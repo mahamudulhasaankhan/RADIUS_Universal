@@ -2,7 +2,7 @@
 
 ## Runtime architecture
 - FreeRADIUS owns RADIUS packet processing and its SQL tables (`radcheck`, `radreply`, `radacct`, `nas`, etc.).
-- FastAPI is the management app; the primary UI is custom Jinja2, with SQLAdmin temporarily retained as a fallback at `/sqladmin`.
+- FastAPI is the sole management app; the primary UI is custom Jinja2 and SQLAdmin is removed.
 - PostgreSQL is shared by FreeRADIUS and FastAPI; FreeRADIUS schema is maintained from the matching package schema.
 - Uvicorn runs as `www-data`; nginx terminates HTTPS and proxies to `127.0.0.1:8000`.
 
@@ -20,7 +20,7 @@ docs/                         project documentation
 - Admin UI and `/api/*` require admin authentication; health check is intentionally public and returns no secrets.
 - Keep nginx HTTPS enabled; replace the self-signed certificate with a trusted certificate for production.
 - Do not expose PostgreSQL port 5432 to the public network.
-- Never use SQLAdmin/API responses to expose NAS shared secrets or stored password hashes.
+- Never expose NAS shared secrets or stored password hashes in UI/API list/detail responses.
 
 ## Database changes
 - App-owned tables and extension columns use Alembic.

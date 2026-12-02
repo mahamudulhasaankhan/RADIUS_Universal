@@ -40,6 +40,7 @@
     </header>
     <main class="content">
       <div class="page-title"><div><div class="eyebrow">RADIUS ADMINISTRATION</div><h1>{{ title }}</h1></div></div>
+      {% if notice %}<div class="success-box">{{ notice }}</div>{% endif %}
       {% if note %}<div class="notice">{{ note }}</div>{% endif %}
       {% block content %}{% endblock %}
       <footer>RADIUS Manager <span>·</span> FreeRADIUS management console</footer>

@@ -1,10 +1,10 @@
 import ipaddress
 
-from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import PlainTextResponse
 
-from app.database import AsyncSessionLocal
+from app.database import SessionLocal
 from app.models import SiteSettings
 
 
@@ -14,11 +14,7 @@ class IPAllowlistMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         try:
-            async with AsyncSessionLocal() as db:
-                result = await db.execute(
-                    select(SiteSettings.allowed_ips).where(SiteSettings.id == 1)
-                )
-                allowed_text = result.scalar_one_or_none() or ""
+            allowed_text = await run_in_threadpool(self._allowed_text)
         except Exception:
             # Keep app available if the optional setting has not been seeded yet.
             allowed_text = ""
@@ -34,6 +30,11 @@ class IPAllowlistMiddleware(BaseHTTPMiddleware):
                 return PlainTextResponse("Forbidden: source IP is not allow-listed.", status_code=403)
 
         return await call_next(request)
+
+    @staticmethod
+    def _allowed_text():
+        with SessionLocal() as db:
+            return db.query(SiteSettings.allowed_ips).filter(SiteSettings.id == 1).scalar() or ""
 
     @staticmethod
     def _is_allowed(ip, entries):

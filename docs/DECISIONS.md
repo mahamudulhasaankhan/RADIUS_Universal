@@ -24,19 +24,35 @@ Project-er important decisions, karon, ebong impact ei file-e record thakbe.
 - Context:
   - Generic SQLAdmin pages did not preserve the old Jazzmin/Django portal layout or its grouped workflows.
 - Decision:
-  - The primary interface is a custom FastAPI/Jinja2 UI with the prior section structure; SQLAdmin is only a temporary fallback at `/sqladmin` during review.
-  - The first preview is read-only. Write actions are added only after the user reviews the layout and RADIUS data flows are verified.
+  - The primary and only management interface is a custom FastAPI/Jinja2 UI with the prior section structure; SQLAdmin has been removed.
+  - Data-changing forms use CSRF protection and synchronize user credentials with FreeRADIUS. Accounting and live-session views remain read-only.
 - Why:
   - It gives the user a visible, reviewable replacement before enabling state-changing forms.
 - Consequences:
   - Custom auth, CSRF, read-only data views, styles, and tests are maintained by the project.
+
+### 2026-12-02 - Keep RADIUS auth state in sync with managed users
+- Status: Accepted
+- Context:
+  - Managed users live in `radusers`, but FreeRADIUS authenticates from `radcheck`; writes that touched only `radusers` left authentication broken or stale.
+  - Disabling or deleting an account must not leave usable credentials behind, while accounting history must be preserved.
+- Decision:
+  - Every managed user password is stored as an NT hash and mirrored to `radcheck` (`NT-Password`, `:=`) on create/password change.
+  - Renames move `radcheck`, `radreply`, `radusergroup`, `naspermission`, and `callingstationid` rows; deletes remove those rows but never touch `radacct`.
+  - FreeRADIUS rejects disabled managed users in the SQL check query, with an additional site-policy reject as defense in depth.
+  - Stale-session cleanup and credential backfill run through `app.maintenance`, independent of Django.
+- Why:
+  - Authentication and management must never disagree, and audit/accounting data must survive account removal.
+- Consequences:
+  - All future user write paths must call the shared `app.services.users` functions instead of editing `radusers` directly.
+  - Any new FreeRADIUS deployment must include the inactive-user SQL filter and site-policy block.
 
 ### 2026-12-01 - FastAPI-only management runtime
 - Status: Accepted
 - Context:
   - Django/Gunicorn was replaced after the user requested a full move to FastAPI; PostgreSQL is now the shared data store with FreeRADIUS.
 - Decision:
-  - FastAPI + SQLAdmin + Uvicorn is the sole supported management runtime. Django source and runtime dependencies are removed from the repository/deployment.
+  - FastAPI + custom Jinja2 + Uvicorn is the sole supported management runtime. Django and SQLAdmin source/runtime dependencies are removed from the active deployment.
   - Existing Django-era PostgreSQL tables are retained for data preservation, but are no longer read by the application.
   - FreeRADIUS-owned SQL schema stays under package/config control; Alembic manages only application tables and the `nas.device_group` extension.
 - Why:

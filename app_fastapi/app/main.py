@@ -8,7 +8,6 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
 from app.routers import health, users, nas, auth, reports
-from app.admin import setup_admin
 from app.ui import UIAuthMiddleware, router as ui_router
 from app.middleware import IPAllowlistMiddleware
 
@@ -40,8 +39,6 @@ def legacy_admin_path(path: str = ""):
     destination = f"/{path}" if path else "/"
     return RedirectResponse(url=destination, status_code=302)
 
-
-setup_admin(app)
 
 # Database schema is managed by Alembic and the FreeRADIUS package schema.
 # Never call metadata.create_all at application startup.

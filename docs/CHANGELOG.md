@@ -18,6 +18,38 @@ Project-er changes/plans/worklog history ei file-e thakbe. Purono `.agents/proje
 
 ## Entries
 
+### 2026-12-02 - Fix git MCP failing on 2026-07-28 protocol handshake
+- Type: Change
+- Status: Done
+- Summary:
+  - Root cause: OpenCode default `auto` protocol probing selected `2026-07-28` for `mcp-server-git 2026.11.27`, but the server's `initialize` only accepts revisions up to `2025-11-25`; the handshake was rejected.
+  - Fix: added `"protocol": "legacy"` to the `git` server in `opencode.jsonc`, which skips the probe and uses classic `initialize`.
+  - Filesystem/memory servers were unaffected and stayed connected.
+- Files:
+  - `opencode.jsonc`
+  - `docs/MCP_SETUP.md`
+  - `docs/CHANGELOG.md`
+- Verification:
+  - Direct JSON-RPC probe: `initialize` with `2026-07-28` -> server replies `2025-11-25`; `initialize` with `2025-11-25` accepted.
+  - `opencode mcp list` -> git connected (14 tools); log shows `mcp connected server=git`.
+
+### 2026-12-02 - Enable custom UI CRUD and remove SQLAdmin
+- Type: Change
+- Status: Done
+- Summary:
+  - Implemented write forms for users, NAS, groups, permissions, Calling Station IDs, site settings, and permission profiles; accounting/session logs stay read-only.
+  - User create/password/update/disable/delete syncs NT-Password to FreeRADIUS `radcheck`; disabled managed users are rejected. Renames move `radcheck`/`radreply`/`radusergroup` and policy rows; deletes leave `radacct` history intact.
+  - Added standalone backfill/stale-session maintenance commands and replaced the obsolete Django cron with `app.maintenance close-stale-sessions`.
+  - SQLAdmin dependency, module, and `/sqladmin` fallback removed; stale Django cron removed from the installer.
+- Files:
+  - `app_fastapi/app/ui.py`, `app_fastapi/app/services/users.py`, `app_fastapi/app/maintenance.py`, `app_fastapi/app/templates/form.html`
+  - `freeradius/mods-config/sql/main/postgresql/queries.conf`, `freeradius/sites-available/default`, `deploy.sh`
+- Verification:
+  - FastAPI tests: 23 passed (user lifecycle, maintenance, UI CRUD, CSRF enforcement, page rendering).
+  - Live deploy: services active, `/healthz` 200, `/sqladmin` 404, all list/new/edit pages 200.
+  - Live RADIUS: throwaway user accepted with matching Calling-Station-ID, rejected with a wrong Calling-Station-ID, rejected after disabling, and all auth/policy rows removed on delete; `radacct` untouched. Test rows cleaned afterward.
+
+
 ### 2026-12-01 - Add custom read-only Jinja2 admin preview
 - Type: Change
 - Status: Done

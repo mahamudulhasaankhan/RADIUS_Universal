@@ -13,6 +13,8 @@ DB_NAME="${PG_DB:-radius}"
 DB_USER="${PG_USER:-radius}"
 DB_HOST="${PG_HOST:-localhost}"
 DB_PORT="${PG_PORT:-5432}"
+RADIUS_STALE_MINUTES="${RADIUS_STALE_MINUTES:-30}"
+[[ "$RADIUS_STALE_MINUTES" =~ ^[0-9]+$ ]] && (( RADIUS_STALE_MINUTES >= 1 && RADIUS_STALE_MINUTES <= 10080 )) || { echo "Invalid RADIUS_STALE_MINUTES" >&2; exit 1; }
 
 log() { printf '[radius-manager] %s\n' "$*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
@@ -88,6 +90,7 @@ ADMIN_USER=admin
 ADMIN_PASS=${ADMIN_PASSWORD}
 ADMIN_SECRET=${ADMIN_SECRET}
 COOKIE_SECURE=1
+RADIUS_STALE_MINUTES=${RADIUS_STALE_MINUTES}
 DEBUG=0
 EOF
 chown root:www-data "$ENV_FILE"; chmod 0640 "$ENV_FILE"
@@ -96,6 +99,7 @@ chmod -R g+rX,o-rwx "$APP_ROOT"
 chmod 0640 "$ENV_FILE"
 set -a; . "$ENV_FILE"; set +a
 runuser -u www-data -- bash -c "cd '$APP_ROOT' && '$APP_ROOT/.venv/bin/alembic' -c alembic.ini upgrade head"
+runuser -u www-data -- bash -c "cd '$APP_ROOT' && set -a && . ./.env && set +a && '$APP_ROOT/.venv/bin/python' -m app.maintenance backfill-radcheck --apply"
 
 log "Configuring FreeRADIUS PostgreSQL module..."
 cp -a "$ROOT/freeradius/." "$FR_CONF_DIR/"
@@ -162,15 +166,25 @@ password: ${ADMIN_PASSWORD}
 EOF
 chmod 0600 "$CRED_FILE"
 install -m 0750 -o root -g root "$ROOT/deploy/backup.sh" /usr/local/sbin/radius-manager-backup
-( crontab -l 2>/dev/null | grep -v radius-manager-backup || true; echo '30 2 * * * /usr/local/sbin/radius-manager-backup' ) | crontab -
+install -d -o root -g root -m 0750 /var/log/radius-manager
+BACKUP_CRON='30 2 * * * /usr/local/sbin/radius-manager-backup >> /var/log/radius-manager/backup.log 2>&1'
+STALE_CRON="*/15 * * * * cd ${APP_ROOT} && set -a && . ./.env && set +a && ${APP_ROOT}/.venv/bin/python -m app.maintenance close-stale-sessions --minutes ${RADIUS_STALE_MINUTES} --apply >> /var/log/radius-manager/stale-cleanup.log 2>&1"
+( crontab -l 2>/dev/null | grep -v 'close_stale_sessions' | grep -v 'close-stale-sessions' | grep -v 'radius-manager-backup' || true; echo "$STALE_CRON"; echo "$BACKUP_CRON" ) | crontab -
 
 log "Restarting services..."
-systemctl restart postgresql radius-manager.service freeradius nginx
+systemctl restart postgresql
+systemctl restart radius-manager.service
+systemctl restart nginx
+for attempt in 1 2 3; do
+  systemctl restart freeradius && break
+  [[ $attempt -lt 3 ]] || die "FreeRADIUS failed to restart; check journalctl -u freeradius."
+  sleep 2
+done
 sleep 2
 systemctl is-active --quiet radius-manager.service || die "FastAPI failed; check journalctl -u radius-manager."
 systemctl is-active --quiet freeradius || die "FreeRADIUS failed; check journalctl -u freeradius."
 systemctl is-active --quiet nginx || die "nginx failed; check journalctl -u nginx."
 curl -kfsS https://127.0.0.1/healthz >/dev/null || die "Health check failed."
 log "Install complete. Credentials are in /root/deployment_credentials.txt (not printed)."
-log "Portal: https://<server-ip>/admin/; RADIUS UDP: 1812 auth and 1813 accounting."
+log "Portal: https://<server-ip>/; RADIUS UDP: 1812 auth and 1813 accounting."
 log "Firewall is not changed automatically; open only required ports."

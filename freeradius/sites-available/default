@@ -431,6 +431,14 @@ authorize {
 
 	sql
 
+	# Managed disabled accounts must not authenticate via another source.
+	if ("%{sql:SELECT COUNT(*) FROM radusers WHERE username = '%{User-Name}' AND is_active IS FALSE}" > 0) {
+		update reply {
+			Reply-Message := "Account disabled"
+		}
+		reject
+	}
+
  #   if (ok) {
  #       # Query custom table for Calling-Station-ID
  #       update control {

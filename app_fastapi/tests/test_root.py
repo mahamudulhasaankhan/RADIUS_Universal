@@ -55,8 +55,8 @@ def test_preview_pages_render_read_only():
     for path in ("/users", "/nas", "/permissions", "/device-groups", "/calling-stations", "/sessions", "/accounting", "/settings"):
         response = client.get(path)
         assert response.status_code == 200, path
-    assert "Shared secrets are hidden" in client.get("/nas").text
-    assert "Password hashes are never shown" in client.get("/users").text
+    assert "NAS secrets are masked" in client.get("/nas").text
+    assert "Passwords are stored as NT hashes" in client.get("/users").text
     css = client.get("/assets/admin.css")
     assert css.status_code == 200
     assert "--navy" in css.text
